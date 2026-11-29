@@ -1,0 +1,244 @@
+# Rancangan: multi-akun UpCloud dalam satu instance
+
+Status: **rancangan** — belum ada kode yang diubah. Dokumen ini menjawab
+pertanyaan "apakah bisa memakai 2 (atau lebih) akun UpCloud sekaligus" dan
+merinci pekerjaan, risiko, dan urutan aman untuk mewujudkannya.
+
+## 1. Kondisi sekarang
+
+Satu proses = satu akun, ditentukan satu nilai:
+
+| Titik | Kode | Arti |
+|---|---|---|
+| konfigurasi | `Settings.upcloud_api_token` (`app/core/config.py:37`) | satu token untuk seluruh aplikasi |
+| pembuatan client | `app/web/app.py:157`, `app/bot/main.py:94` | satu `UpCloudClient` + satu `UpCloudService` per proses |
+| penyedia layanan | `app/web/deps.py:38` `get_service()` | semua route mengambil `app.state.service` |
+| cache | `TTLCache` di dalam `UpCloudService` | cache zone/plan/template/harga milik satu akun |
+| database | tabel tanpa kolom akun | preset, log, `created_servers`, idempotency, bot session |
+| pengaman | `max_servers`, `min_credits_required`, `max_monthly_cost` | dihitung pada satu akun |
+
+Bukan hanya konfigurasi: **tidak ada tempat** untuk menyimpan akun kedua, dan
+belum ada mekanisme memilih akun per request.
+
+## 2. Keputusan desain
+
+### 2.1 Akun disimpan di database, bukan di `.env`
+
+Alternatif yang ditolak: `UPCLOUD_API_TOKEN_2=...` di `.env`. Alasannya:
+
+- jumlah akun menjadi tetap dan butuh restart untuk berubah;
+- token tersebar di berkas yang harus diedit manual di server;
+- tidak bisa menampilkan/mengelola akun dari UI, tidak bisa menonaktifkan akun
+  tanpa menyentuh server;
+- tidak ada tempat untuk metadata per akun (label, batas, zona default).
+
+Token tetap **rahasia**: disimpan terenkripsi (lihat §2.3), tidak pernah
+ditampilkan di UI/log, dan hanya dibaca saat membuat client.
+
+### 2.2 Satu tabel `upcloud_accounts`
+
+```python
+class UpCloudAccount(Base):
+    __tablename__ = "upcloud_accounts"
+
+    id: int                      # primary key
+    slug: str                    # unik, dipakai di URL: /a/{slug}/servers
+    label: str                   # nama tampil, mis. "Produksi"
+    username: str                # cache username UpCloud (diisi saat verifikasi)
+    token_encrypted: str         # token terenkripsi (bukan plaintext)
+    token_hint: str              # 4 karakter terakhir untuk ditampilkan
+    is_active: bool              # akun nonaktif tidak bisa dipilih
+    is_default: bool             # akun terpilih saat login
+    # Batas per akun (menggantikan nilai global):
+    max_servers: int             # 0 = pakai nilai dari .env
+    min_credits_required: float | None
+    max_monthly_cost: float | None
+    dry_run: bool                # akun uji bisa tetap DRY_RUN walau global false
+    created_at, updated_at
+    last_checked_at, last_check_ok, last_check_message
+```
+
+Kolom `slug` dipakai di URL agar akun terlihat jelas saat multi-akun:
+
+```text
+/a/produksi/servers        /a/produksi/presets
+/a/lab/servers             /a/lab/settings
+```
+
+Dengan satu akun, URL lama (`/servers`, `/presets`, …) tetap bekerja dan
+diarahkan ke akun default — supaya tautan/bokmark lama tidak rusak.
+
+### 2.3 Enkripsi token
+
+Tiga pilihan, berurutan dari paling sederhana:
+
+| Opsi | Cara | Kelebihan | Kekurangan |
+|---|---|---|---|
+| **A. Fernet dengan kunci dari `SESSION_SECRET`** | `cryptography.fernet` + kunci turunan HKDF | tidak ada nilai rahasia baru, langsung jalan | rotasi `SESSION_SECRET` = semua token mati |
+| B. Kunci terpisah `ACCOUNTS_ENCRYPTION_KEY` | idem, kunci sendiri | rotasi sesi tidak memengaruhi token | satu rahasia baru untuk dioperasikan |
+| C. Tanpa enkripsi, hanya izin berkas | plaintext di SQLite mode 600 | paling sederhana | siapa pun yang bisa membaca DB/backup bisa memakai token akun |
+
+**Rekomendasi: B.** Alasan: `SESSION_SECRET` di dokumen instalasi dianjurkan
+diganti bila bocor; kalau token ikut terikat ke nilai itu, penggantian sesi
+berarti semua akun harus diisi ulang. `ACCOUNTS_ENCRYPTION_KEY` dibuat dengan
+`python -m app.core.cli gen-secret` dan disimpan hanya di `/etc/autocrate/` atau
+`.env`. Bila kunci hilang, token tidak bisa didekripsi → akun perlu diisi ulang
+(perilaku yang jelas, bukan kehilangan data lain).
+
+Token **tidak** pernah dikirim balik ke browser. Form hanya menerima token baru;
+UI menampilkan `token_hint` (`…a1b2`).
+
+### 2.4 Konteks akun per request
+
+`get_service()` berubah dari "ambil satu service global" menjadi "ambil service
+untuk akun pada request ini":
+
+```python
+def get_account(request: Request) -> UpCloudAccount:      # dari URL atau sesi
+def get_service(request: Request) -> UpCloudService:      # dari AccountRegistry
+```
+
+`AccountRegistry` (baru, `app/upcloud/registry.py`) menyimpan
+`dict[account_id, UpCloudService]` **per proses**, membuat service+client saat
+pertama dipakai, dan menutup semuanya saat shutdown. Hal yang wajib dijaga:
+
+- `TTLCache` tetap **per akun** (tidak boleh dibagi — zona/harga/plan berbeda);
+- `DryRunState` juga per akun (server `dry-…` tidak boleh bocor antar akun);
+- batas `max_servers` dihitung dari API akun itu sendiri;
+- jumlah koneksi: satu `httpx.AsyncClient` per akun, ditutup di shutdown.
+
+### 2.5 Pemilihan akun
+
+| Cara | Kapan dipakai |
+|---|---|
+| URL `/a/{slug}/…` | selalu benar, bisa dibagikan, aman untuk multi-tab |
+| Pemilih akun di header | navigasi cepat; mengubah tautan ke slug terpilih |
+| Sesi (`session["account_slug"]`) | hanya untuk mengingat pilihan terakhir; bukan sumber kebenaran |
+
+Aturan penting: **setiap perubahan data** (buat/hapus VPS, preset, pengaturan)
+menyertakan slug akun di URL **dan** divalidasi ulang dari sesi/DB. Jangan
+mengandalkan cookie saja — kalau tidak, dua tab untuk dua akun akan saling
+menimpa.
+
+### 2.6 Bot Telegram
+
+Pilihan yang direkomendasikan: **satu bot, pemilih akun di dalam bot**.
+
+- `/akun` menampilkan daftar akun + akun aktif untuk chat tersebut.
+- Akun aktif disimpan di `bot_sessions` (kolom baru `account_id`), bukan di
+  variabel global.
+- Semua tombol/aksi menyertakan `account_id` di callback data agar tidak
+  bergantung pada urutan pesan.
+- Bila `ALLOWED_TELEGRAM_IDS` per akun berbeda, akun hanya muncul untuk ID yang
+  diizinkan (tabel `account_access` — bisa ditambahkan nanti; versi pertama cukup
+  satu daftar global).
+
+Alternatif (ditolak untuk versi pertama): satu proses bot per akun. Itu berarti
+satu token bot per akun, satu service systemd/container tambahan per akun, dan
+pengguna harus tahu bot mana milik akun mana.
+
+### 2.7 Migrasi database
+
+`init_db()` saat ini hanya `create_all` — tidak bisa menambah kolom ke tabel yang
+sudah ada. Multi-akun **wajib** mengubah tabel yang sudah berisi data, jadi perlu
+langkah migrasi eksplisit (bukan Alembic, agar tetap ringan):
+
+```python
+SCHEMA_VERSION = 2   # naik dari 1
+
+def migrate(engine) -> None:
+    # 1. buat tabel upcloud_accounts
+    # 2. bila tabel lama belum punya kolom account_id: ALTER TABLE ... ADD COLUMN
+    #    account_id INTEGER NOT NULL DEFAULT 1
+    # 3. isi akun #1 dari UPCLOUD_API_TOKEN di .env (label "Akun utama")
+    # 4. unique index baru: (account_id, name) untuk presets
+    # 5. catat versi di tabel schema_meta
+```
+
+Yang harus dijaga saat migrasi:
+
+| Hal | Kenapa |
+|---|---|
+| Idempoten | `init_db()` dipanggil setiap start; migrasi harus aman diulang |
+| Backup otomatis sebelum mengubah | `sqlite3 .backup` ke `/data/pre-v2-<waktu>.db` |
+| Unique `presets.name` | harus jadi `(account_id, name)`, kalau tidak preset akun B menabrak akun A. SQLite tidak bisa mengubah constraint → buat ulang tabel |
+| `created_servers.uuid` | UUID unik global di UpCloud, tapi tambahkan `account_id` untuk atribusi |
+| `idempotency_keys` | kunci per akun: `(account_id, key)` |
+| Data uji `dry_run` | partisi per akun supaya tidak bercampur |
+
+Rollback: karena bentuk baru hanya *menambah* kolom/tabel, kode lama masih bisa
+membaca DB yang sudah dimigrasi (kolom tambahan diabaikan). Ini alasan memilih
+`ADD COLUMN` dengan default, bukan menulis ulang seluruh skema.
+
+### 2.8 Yang tidak berubah
+
+- Preset tetap per akun (bukan dibagi) — zona/plan/template berbeda antar akun.
+- Log aktivitas per akun, tetapi halaman Log bisa menampilkan "semua akun"
+  dengan penanda akun.
+- Halaman Pengaturan menjadi per akun (saldo, batas, zona default) + satu
+  halaman admin akun (`/accounts`) untuk tambah/ubah/nonaktifkan akun.
+- `DRY_RUN` global tetap ada sebagai pengaman darurat: bila global `true`,
+  **semua** akun dipaksa dry-run walau akunnya `dry_run=false`.
+- `MAX_*` global tetap ada sebagai batas atas; nilai per akun tidak boleh
+  melebihinya (atau: nilai per akun menang, dengan peringatan di UI).
+
+## 3. Daftar pekerjaan
+
+| # | Berkas | Perubahan | Perkiraan |
+|---|---|---|---|
+| 1 | `app/db/models.py` | model `UpCloudAccount`, `account_id` di 5 tabel, `schema_meta` | M |
+| 2 | `app/db/migrate.py` (baru) | migrasi v1→v2 idempoten + backup | M |
+| 3 | `app/upcloud/registry.py` (baru) | `AccountRegistry`, enkripsi token | M |
+| 4 | `app/core/config.py` | `accounts_encryption_key`, `multi_account_enabled` | S |
+| 5 | `app/web/deps.py` | `get_account`, `get_service` per akun, `page_context` | M |
+| 6 | `app/web/routes/*` (24 route) | prefiks `/a/{slug}`, validasi akun | L |
+| 7 | `app/web/routes/accounts.py` (baru) | CRUD akun + tombol "uji token" | M |
+| 8 | `app/web/templates/*` | pemilih akun di header, halaman akun, penanda akun di judul | M |
+| 9 | `app/bot/handlers/*` | `/akun`, `account_id` di callback & sesi | L |
+| 10 | `app/web/app.py` | shutdown registry, route legacy → akun default | S |
+| 11 | `tests/` | fixture 2 akun, isolasi cache/batas/preset, migrasi, akses silang | L |
+| 12 | `docs/` | ARCHITECTURE, INSTALL (kunci enkripsi), STAGE-8, TROUBLESHOOTING | M |
+
+Perkiraan besar: **~2.000–2.500 baris** perubahan (kode + tes + dokumen), dengan
+bagian terbesar di 24 route web dan 5 berkas handler bot.
+
+## 4. Risiko dan cara menahannya
+
+| Risiko | Dampak | Penahan |
+|---|---|---|
+| Salah akun saat aksi destruktif | VPS di akun lain terhapus | Konfirmasi hostname **plus** nama akun; aksi hapus menampilkan akun di dialog; tes khusus |
+| Token bocor lewat log/UI | Akun diambil alih | Enkripsi, `secrets_for_redaction` menyertakan semua token akun, tes "token tidak pernah muncul di HTML" |
+| Cache tercampur antar akun | Harga/plan salah tampil | Cache di dalam `UpCloudService` per akun + tes regresi |
+| Batas `MAX_SERVERS` dianggap global | Kuota terlampaui | Hitung per akun dari API akun itu; tes dengan 2 akun berbeda jumlah |
+| Migrasi gagal di tengah | DB rusak | Backup otomatis, migrasi dalam satu transaksi, tes migrasi dari DB v1 berisi data |
+| Dua tab beda akun | Aksi masuk akun salah | Slug akun di URL tiap form, bukan cookie |
+| Lupa menonaktifkan akun lama | Aksi tak terduga | Nonaktif ≠ hapus; akun nonaktif hilang dari pemilih dan ditolak di server-side |
+
+## 5. Usulan urutan pengerjaan (bertahap, tiap langkah bisa dirilis)
+
+1. **Fondasi (tanpa UI baru)** — model akun, enkripsi, migrasi v1→v2 dengan akun
+   tunggal dari `.env`, `AccountRegistry`. Semua tes lama harus tetap hijau:
+   aplikasi tetap berperilaku seperti sekarang.
+2. **Rute per akun** — prefiks `/a/{slug}` + redirect dari URL lama; pemilih akun
+   di header; belum ada CRUD akun (akun kedua ditambahkan lewat CLI
+   `python -m app.core.cli account-add`).
+3. **CRUD akun di web** — halaman `/accounts`, tombol "uji token", aktif/nonaktif.
+4. **Bot** — `/akun` + `account_id` di callback/sesi.
+5. **Halaman Log lintas akun** + penanda akun di seluruh UI.
+6. **Dokumentasi & panduan upgrade** untuk instalasi yang sudah berjalan.
+
+Setiap langkah diakhiri CI hijau dan bisa di-merge terpisah, sehingga bila
+prioritas berubah, pekerjaan yang sudah ada tetap berguna.
+
+## 6. Pertanyaan yang perlu diputuskan sebelum mulai
+
+1. **Jumlah akun**: 2 tetap (cukup pemilih sederhana) atau tak terbatas (perlu
+   halaman CRUD + paginasi)? Rancangan ini mengasumsikan tak terbatas.
+2. **Enkripsi**: setuju opsi B (`ACCOUNTS_ENCRYPTION_KEY` terpisah) atau cukup A
+   (turunan `SESSION_SECRET`)?
+3. **URL**: setuju `/a/{slug}/…` (URL lama diarahkan ke akun default), atau lebih
+   suka pemilih akun berbasis cookie saja (lebih sederhana, tapi rawan salah akun
+   saat dua tab)?
+4. **Bot**: satu bot dengan pemilih akun (rekomendasi) atau satu bot per akun?
+5. **Batas**: `MAX_SERVERS`/biaya per akun **menggantikan** nilai global, atau
+   nilai global menjadi batas atas?

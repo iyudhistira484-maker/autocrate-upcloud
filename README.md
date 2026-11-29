@@ -24,6 +24,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
 | [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
 | [`docs/STAGE-7.md`](docs/STAGE-7.md) | hasil Tahap 7: CI, `/readyz`, perbaikan IP di balik proxy, sinkronisasi dokumen |
+| [`docs/MULTI-ACCOUNT-PLAN.md`](docs/MULTI-ACCOUNT-PLAN.md) | rancangan multi-akun UpCloud: model data, enkripsi token, migrasi, risiko, urutan kerja |
 | [`docs/LIVE-TEST.md`](docs/LIVE-TEST.md) | cara menguji ke akun UpCloud **nyata** dengan aman (baca-saja, token tidak pernah dibagikan) |
 | [`docs/INSTALL-UBUNTU.md`](docs/INSTALL-UBUNTU.md) | pemasangan langkah demi langkah di Ubuntu 22.04/24.04 (Docker dan systemd) |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | masalah umum: start, login, token, pembuatan VPS, bot, tampilan, log |
