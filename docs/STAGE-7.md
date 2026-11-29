@@ -1,6 +1,6 @@
 # Tahap 7 — pengerasan rilis
 
-Status: **405 test lulus, 1 dilewati**, `ruff` bersih, CI sudah berjalan di GitHub
+Status: **412 test lulus, 1 dilewati**, `ruff` bersih, CI sudah berjalan di GitHub
 Actions: job `test` dan `image` hijau (image benar-benar di-build dan container
 diprobe), job `deploy-files` gagal pada run pertama dan sudah diperbaiki.
 Dua bug nyata ditemukan dan diperbaiki pada tahap ini; keduanya tidak terlihat
@@ -113,9 +113,34 @@ menjaga agar job baru tidak mengulanginya.
 Celah yang sebelumnya dinyatakan "belum terbukti" (image Docker) kini **tertutup**
 oleh run tersebut.
 
-## 6. Batasan yang masih berlaku
-- Masih belum ada uji terhadap akun UpCloud nyata; tes integrasi tetap dilewati
-  tanpa `UPCLOUD_API_TOKEN` + `UPCLOUD_LIVE_TEST=1`.
+## 6. Uji ke akun UpCloud nyata
+
+Ditambahkan `scripts/live_probe.py`: drone baca-saja yang memeriksa bentuk data
+API asli dan menjawab daftar `VERIFIKASI` di `docs/UPCLOUD-API.md` (satuan kredit,
+arti `price`, keberadaan `resource_limits`, field `zone` pada template, nama item
+harga, pembacaan detail server, rantai estimasi biaya). Keluarannya bisa ditulis
+sebagai laporan markdown.
+
+| Berkas | Isi |
+|---|---|
+| `scripts/live_probe.py` | drone: hanya GET, token tidak pernah dicetak, exit 1 bila ada temuan |
+| `.github/workflows/live-probe.yml` | `workflow_dispatch` saja (tidak otomatis), memakai secret `UPCLOUD_API_TOKEN`, mengunggah artefak laporan |
+| `tests/core/test_live_probe.py` | 3 tes: drone tidak pernah memanggil POST/PUT/DELETE, laporan markdown benar, penanda gagal |
+| `docs/LIVE-TEST.md` | aturan main, tiga cara menjalankan, arti setiap pemeriksaan, cara menindaklanjuti kegagalan |
+
+Hasil patokan terhadap API palsu (bukan akun nyata) tercatat di `docs/LIVE-TEST.md`
+bagian 4. Token nyata **tidak** pernah diminta lewat chat: pengguna menaruhnya
+sebagai secret repo atau memakainya di lingkungan sendiri.
+
+Aksi GitHub juga dinaikkan (`checkout@v5`, `setup-python@v6`,
+`buildx@v4`, `build-push@v7`, `upload-artifact@v5`) karena runner menandai
+Node.js 20 sebagai deprecated; dijaga oleh
+`test_action_tidak_berbasis_node_20`.
+
+## 7. Batasan yang masih berlaku
+- Uji ke akun UpCloud nyata kini **tersedia** tetapi belum dijalankan: butuh token
+  Anda (secret repo atau lingkungan sendiri). Tanpa itu, tes integrasi tetap
+  dilewati dan seluruh angka di `docs/LIVE-TEST.md` berasal dari API palsu.
 - Tampilan belum diperiksa di browser sungguhan; temuan CSP pada Tahap 6 berasal
   dari perbandingan header dengan markup.
 - `ruff format` sengaja belum diterapkan (66 berkas akan berubah); yang dijaga
