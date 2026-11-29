@@ -5,6 +5,7 @@ Yang tersedia:
 - `hash-password`  membuat hash argon2id untuk ADMIN_PASSWORD_HASH
 - `gen-secret`     membuat SESSION_SECRET acak
 - `check-config`   memeriksa konfigurasi tanpa membocorkan nilai rahasia
+                   (`--env-file` untuk membaca berkas selain `.env`)
 - `db-init`        membuat tabel SQLite (idempoten) di DATABASE_URL
 
 Password tidak pernah diterima lewat argumen baris perintah (bocor di riwayat
@@ -17,6 +18,7 @@ import argparse
 import getpass
 import secrets
 import sys
+from pathlib import Path
 
 MIN_SESSION_SECRET_LENGTH = 32
 
@@ -71,12 +73,32 @@ def cmd_gen_secret(args: argparse.Namespace) -> int:
 def cmd_check_config(args: argparse.Namespace) -> int:
     from app.core.config import Settings
 
-    try:
-        settings = Settings()  # type: ignore[call-arg]
-    except Exception as error:  # pydantic ValidationError tanpa nilai rahasia
-        print("Konfigurasi gagal dimuat:", file=sys.stderr)
-        print(f"  {type(error).__name__}: {error}", file=sys.stderr)
-        return 2
+    env_file = getattr(args, "env_file", None)
+    if env_file:
+        path = Path(env_file)
+        if not path.is_file():
+            print(f"Gagal: berkas env tidak ditemukan: {path}", file=sys.stderr)
+            return 2
+        # `_env_file` memakai pembaca .env milik pydantic-settings: nama variabel
+        # dipetakan ke field dengan benar, `.env` di direktori kerja diabaikan,
+        # dan prioritasnya tetap benar (nilai dari shell/systemd menang).
+        #
+        # JANGAN meneruskan isi berkas sebagai `Settings(**isi)`: keyword itu
+        # harus nama field (`upcloud_api_token`), sedangkan kunci berkas berupa
+        # `UPCLOUD_API_TOKEN` — salah nama akan DIABAIKAN tanpa error (extra
+        # "ignore"), sehingga hasilnya terlihat "kosong" tanpa penjelasan.
+        try:
+            settings = Settings(_env_file=path)  # type: ignore[call-arg]
+        except Exception as error:  # berkas tidak terbaca / format rusak
+            print(f"Gagal membaca {env_file}: {type(error).__name__}", file=sys.stderr)
+            return 2
+    else:
+        try:
+            settings = Settings()  # type: ignore[call-arg]
+        except Exception as error:  # pydantic ValidationError tanpa nilai rahasia
+            print("Konfigurasi gagal dimuat:", file=sys.stderr)
+            print(f"  {type(error).__name__}: {error}", file=sys.stderr)
+            return 2
 
     problems = settings.startup_problems()
     checks = [
@@ -144,6 +166,11 @@ def build_parser() -> argparse.ArgumentParser:
     secret_parser.set_defaults(func=cmd_gen_secret)
 
     check_parser = sub.add_parser("check-config", help="periksa konfigurasi tanpa membocorkan rahasia")
+    check_parser.add_argument(
+        "--env-file",
+        metavar="BERKAS",
+        help="baca konfigurasi dari berkas ini (mis. /etc/autocrate/autocrate.env)",
+    )
     check_parser.set_defaults(func=cmd_check_config)
 
     db_parser = sub.add_parser("db-init", help="buat tabel database (idempoten)")

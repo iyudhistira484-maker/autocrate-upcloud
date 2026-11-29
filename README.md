@@ -6,7 +6,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 > Status: **selesai (Tahap 7 dari 7)** — arsitektur, client UpCloud + service
 > layer, bot Telegram, kontrak desain, dashboard web, **Docker Compose, panduan
 > instalasi Ubuntu, troubleshooting**, serta **CI GitHub Actions** (tes, build
-> image + probe container, validasi berkas deploy). 412 test tanpa jaringan,
+> image + probe container, validasi berkas deploy). 417 test tanpa jaringan,
 > `ruff` bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup
 > dilewati tanpa kredensial) dan UI belum dilihat di browser sungguhan selama
 > pengembangan lokal — image-nya kini dibuktikan di CI, detail di
@@ -123,6 +123,9 @@ mengetik hostname persis.
 | `GET /healthz` | proses hidup, tanpa menyentuh DB/UpCloud (`{"status":"ok","version":"7","dry_run":true}`) |
 | `GET /readyz` | siap melayani: DB benar-benar bisa **ditulis** (200/503) |
 
+Operasional: `python -m app.core.cli check-config --env-file /etc/autocrate/autocrate.env`
+memeriksa konfigurasi di luar direktori proyek tanpa mencetak nilai rahasia.
+
 ## Struktur singkat
 
 ```
@@ -134,7 +137,7 @@ app/web       FastAPI: routes, templates, static, pipeline job
 deploy/       unit systemd + contoh Caddy/Nginx
 docs/         arsitektur, API, per tahap, instalasi, troubleshooting
 scripts/      smoke test
-tests/        412 test (core, upcloud, bot, web)
+tests/        417 test (core, upcloud, bot, web)
 .github/      workflow CI (tes, build image, validasi deploy)
 ```
 

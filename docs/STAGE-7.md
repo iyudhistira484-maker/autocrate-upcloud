@@ -1,6 +1,6 @@
 # Tahap 7 — pengerasan rilis
 
-Status: **412 test lulus, 1 dilewati**, `ruff` bersih, CI sudah berjalan di GitHub
+Status: **417 test lulus, 1 dilewati**, `ruff` bersih, CI sudah berjalan di GitHub
 Actions: job `test` dan `image` hijau (image benar-benar di-build dan container
 diprobe), job `deploy-files` gagal pada run pertama dan sudah diperbaiki.
 Dua bug nyata ditemukan dan diperbaiki pada tahap ini; keduanya tidak terlihat
@@ -137,7 +137,26 @@ Aksi GitHub juga dinaikkan (`checkout@v5`, `setup-python@v6`,
 Node.js 20 sebagai deprecated; dijaga oleh
 `test_action_tidak_berbasis_node_20`.
 
-## 7. Batasan yang masih berlaku
+## 7. Verifikasi panduan deploy (sebelum menyerahkan langkah ke pengguna)
+
+Panduan `INSTALL-UBUNTU.md` dibaca ulang baris per baris dan diuji sebisanya.
+Tiga masalah ditemukan:
+
+| Masalah | Akibat bila tidak diperbaiki |
+|---|---|
+| `env $(cat … \| xargs) … check-config` | Nilai berisi spasi/`#` pecah; keluar kode **0** walau berkas tidak terbaca → operator mengira konfigurasi benar |
+| `docker run … autocrate-upcloud:local` untuk `hash-password` disebut sebelum `docker compose build` | Perintah gagal dengan "image not found" pada langkah ke-2 |
+| Tidak ada langkah firewall | Port 8000 hanya terikat ke localhost (aman), tetapi tidak ada pemeriksaan bahwa memang tertutup dari luar |
+
+Perbaikan: `check-config --env-file <berkas>` (baru, lengkap dengan 4 tes; memakai
+`_env_file` milik pydantic-settings — meneruskan isi berkas sebagai
+`Settings(**isi)` **tidak** bekerja karena keyword harus nama field dan kunci
+`UPPER_CASE` diabaikan tanpa error),
+urutan pembuatan hash diperbaiki (venv sementara lebih dulu), verifikasi
+`/healthz` + `/readyz` + header CSP, dan bagian firewall `ufw` beserta cara
+memastikan `:8000` tertutup dari luar.
+
+## 8. Batasan yang masih berlaku
 - Uji ke akun UpCloud nyata kini **tersedia** tetapi belum dijalankan: butuh token
   Anda (secret repo atau lingkungan sendiri). Tanpa itu, tes integrasi tetap
   dilewati dan seluruh angka di `docs/LIVE-TEST.md` berasal dari API palsu.

@@ -55,11 +55,25 @@ ALLOWED_HOSTS=panel.contoh.id
 DRY_RUN=true
 ```
 
-Buat dua nilai rahasia itu tanpa mengetik manual:
+Buat dua nilai rahasia itu tanpa mengetik manual. **Urutannya penting**: image
+belum ada sebelum `docker compose build`, jadi pakai salah satu cara berikut.
+
+Cara cepat tanpa image (pakai venv sementara di host):
 
 ```bash
-docker run --rm -it -v "$PWD":/app -w /app autocrate-upcloud:local \
-  python -m app.core.cli hash-password      # belum ada image? lihat catatan di bawah
+sudo apt-get install -y python3-venv
+python3 -m venv /tmp/hashvenv
+/tmp/hashvenv/bin/pip -q install -r requirements.txt
+/tmp/hashvenv/bin/python -m app.core.cli hash-password   # -> ADMIN_PASSWORD_HASH
+/tmp/hashvenv/bin/python -m app.core.cli gen-secret      # -> SESSION_SECRET
+rm -rf /tmp/hashvenv
+```
+
+Atau setelah `docker compose build`, jalankan lewat image:
+
+```bash
+docker run --rm -it autocrate-upcloud:local python -m app.core.cli hash-password
+docker run --rm    autocrate-upcloud:local python -m app.core.cli gen-secret
 ```
 
 Alternatif tanpa image (pakai Python di host):
@@ -88,8 +102,14 @@ docker compose logs -f web
 Dashboard: `http://127.0.0.1:8000` (hanya localhost). Verifikasi:
 
 ```bash
-curl -fsS http://127.0.0.1:8000/healthz     # {"status":"ok","dry_run":true}
+curl -fsS http://127.0.0.1:8000/healthz   # {"status":"ok","version":"7","dry_run":true}
+curl -fsS http://127.0.0.1:8000/readyz    # 200 {"status":"ready","database":"ok",...}
+curl -sI http://127.0.0.1:8000/login | grep -i content-security-policy
 ```
+
+`/readyz` mengembalikan **503** bila database tidak bisa ditulis (volume belum
+ter-mount, izin salah, atau disk penuh) — pakai ini sebagai pemeriksaan pertama
+saat ada masalah.
 
 ### 4. Bot Telegram
 
@@ -186,9 +206,18 @@ rm -rf /tmp/hashvenv
 Periksa konfigurasi (tidak menampilkan nilai rahasia):
 
 ```bash
-sudo -u autocrate env $(sudo cat /etc/autocrate/autocrate.env | grep -v '^#' | xargs) \
-  /opt/autocrate-upcloud/.venv/bin/python -m app.core.cli check-config
+sudo -u autocrate /opt/autocrate-upcloud/.venv/bin/python -m app.core.cli \
+  check-config --env-file /etc/autocrate/autocrate.env
 ```
+
+`--env-file` membaca berkas itu apa adanya (komentar diabaikan, tanda kutip
+ditangani benar) **tanpa** menimpa variabel yang sudah ada di lingkungan. Jangan
+memakai trik `env $(cat ... | xargs)`: nilai berisi spasi atau `#` akan pecah,
+dan kegagalannya tidak terlihat — perintahnya tetap keluar dengan status 0
+walaupun berkas tidak ikut terbaca.
+
+Keluaran yang diharapkan: semua baris `terisi`/`cukup panjang`/`argon2id`, lalu
+"Tidak ada masalah konfigurasi yang terdeteksi." (keluar kode 0).
 
 ### 4. Unit systemd
 
@@ -223,6 +252,28 @@ sudo systemctl restart autocrate-web autocrate-bot
 ```
 
 ---
+
+### 7. Firewall
+
+Hanya SSH dan port TLS yang perlu terbuka. Dashboard **tidak** dibuka langsung:
+Caddy/Nginx yang menghadap internet.
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp     # redirect ke https + tantangan ACME
+sudo ufw allow 443/tcp
+sudo ufw enable
+sudo ufw status
+```
+
+Cek dari luar bahwa `:8000` tertutup:
+
+```bash
+curl -m 5 http://IP-VPS:8000/healthz    # harus gagal (connection refused/timeout)
+```
+
+Pastikan Anda punya akses konsol VPS sebelum mengaktifkan `ufw`; salah aturan
+bisa mengunci diri sendiri.
 
 ## Setelah terpasang
 
