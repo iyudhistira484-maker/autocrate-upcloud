@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import flash_list, alert_block, field_error, dry_run_badge %}
+{% block title %}Buat VPS{% endblock %}
+
+{% block crumbs %}
+<a href="/">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">Buat VPS</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Buat VPS</h1>
+    <p class="lede">Pilih lokasi, ukuran, dan sistem operasi. Ringkasan biaya selalu terlihat dan konfirmasi diminta sebelum server dibuat.</p>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+{% if load_error %}
+  {{ alert_block("danger", "Data referensi tidak bisa dimuat", load_error + " " + (load_detail or ""), "/settings", "Periksa Pengaturan") }}
+{% endif %}
+{% if errors.any %}
+  {{ alert_block("danger", "Ada isian yang perlu diperbaiki", errors.summary()) }}
+{% endif %}
+
+<form method="post" action="/servers" class="form-grid" novalidate data-estimate-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="form_id" value="{{ form.get('form_id', '') }}">
+  <input type="hidden" name="idempotency_key" value="{{ form.get('idempotency_key', '') }}">
+
+  <div class="form-main">
+    <section class="section" aria-labelledby="sec-lokasi">
+      <h2 id="sec-lokasi"><span class="step-no">1</span> Lokasi</h2>
+      <div class="field">
+        <label for="zone">Zone</label>
+        <select class="select" id="zone" name="zone" {% if errors.zone %}aria-invalid="true" aria-describedby="zone-error"{% endif %} required>
+          {% for zone in zones %}
+          <option value="{{ zone.id }}" {% if form.get('zone') == zone.id %}selected{% endif %}>{{ zone.id }} — {{ zone.description }}</option>
+          {% endfor %}
+        </select>
+        <p class="hint">{{ zones | length }} zone publik tersedia dari API UpCloud.</p>
+        {{ field_error(errors.zone, "zone") }}
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="sec-ukuran">
+      <h2 id="sec-ukuran"><span class="step-no">2</span> Ukuran server</h2>
+      <div class="field-row">
+        <div class="field">
+          <label for="plan">Plan</label>
+          <select class="select mono" id="plan" name="plan" {% if errors.plan %}aria-invalid="true" aria-describedby="plan-error"{% endif %} required>
+            {% for plan in plans %}
+            <option value="{{ plan.name }}" {% if form.get('plan') == plan.name %}selected{% endif %}>
+              {{ plan.name }} · {{ plan.core_number }} vCPU · {{ plan.memory_mb | memory }}{% if plan.storage_tier %} · {{ plan.storage_tier }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <p class="hint">{{ plans | length }} plan sedang ditawarkan. Nama plan diambil dari API.</p>
+          {{ field_error(errors.plan, "plan") }}
+        </div>
+        <div class="field">
+          <label for="storage_size_gb">Storage (GB)</label>
+          <input class="input num" id="storage_size_gb" name="storage_size_gb" type="number" min="{{ form.get('min_storage_gb', '10') }}" max="2048" step="1" value="{{ form.get('storage_size_gb', '25') }}" {% if errors.storage_size_gb %}aria-invalid="true" aria-describedby="storage-error"{% endif %} required>
+          <p class="hint">Minimal {{ form.get('min_storage_gb', '10') }} GB untuk template terpilih.</p>
+          {{ field_error(errors.storage_size_gb, "storage") }}
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="sec-os">
+      <h2 id="sec-os"><span class="step-no">3</span> Sistem operasi</h2>
+      <div class="field">
+        <label for="template_uuid">Template OS</label>
+        <select class="select" id="template_uuid" name="template_uuid" {% if errors.template_uuid %}aria-invalid="true" aria-describedby="os-error"{% endif %} required>
+          {% for template in templates %}
+          <option value="{{ template.uuid }}" {% if form.get('template_uuid') == template.uuid %}selected{% endif %}>
+            {{ template.title }}{% if template.size_gb %} · minimal {{ template.size_gb }} GB{% endif %}{% if template.requires_license %} · berlisensi{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <p class="hint">Pilih Linux tanpa lisensi bila tidak perlu Windows. UUID template dari API.</p>
+        {{ field_error(errors.template_uuid, "os") }}
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="sec-akses">
+      <h2 id="sec-akses"><span class="step-no">4</span> Identitas &amp; akses</h2>
+      <div class="field">
+        <label for="hostname">Hostname</label>
+        <input class="input mono" id="hostname" name="hostname" value="{{ form.get('hostname', '') }}" placeholder="web-1.example.com" autocomplete="off" spellcheck="false" {% if errors.hostname %}aria-invalid="true" aria-describedby="hostname-error"{% endif %} required>
+        <p class="hint">Huruf kecil, angka, titik, dan tanda hubung. Contoh: web-1.example.com</p>
+        {{ field_error(errors.hostname, "hostname") }}
+      </div>
+
+      <fieldset class="field fieldset-reset">
+        <legend class="label">Cara masuk</legend>
+        <label class="choice">
+          <input type="radio" name="login_mode" value="ssh" {% if form.get('login_mode', 'ssh') == 'ssh' %}checked{% endif %}>
+          <span>SSH public key<small>Disarankan. Key tidak bisa dipakai untuk masuk ke server lain.</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="login_mode" value="default" {% if form.get('login_mode') == 'default' %}checked{% endif %} {% if not default_ssh_keys %}disabled{% endif %}>
+          <span>Pakai key default<small>{% if default_ssh_keys %}{{ default_ssh_keys | length }} key dari DEFAULT_SSH_PUBLIC_KEY.{% else %}Belum diatur di .env.{% endif %}</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="login_mode" value="password" {% if form.get('login_mode') == 'password' %}checked{% endif %}>
+          <span>Password sementara<small>Ditampilkan sekali setelah VPS dibuat, tidak disimpan.</small></span>
+        </label>
+      </fieldset>
+
+      <div class="field">
+        <label for="ssh_public_keys">SSH public key (satu per baris)</label>
+        <textarea class="textarea" id="ssh_public_keys" name="ssh_public_keys" rows="4" spellcheck="false" placeholder="ssh-ed25519 AAAAC3Nza... nama@laptop" {% if errors.ssh_public_keys %}aria-invalid="true" aria-describedby="ssh-error"{% endif %}>{{ form.get('ssh_public_keys', '') }}</textarea>
+        <p class="hint">Dikosongkan bila memakai key default atau password sementara.</p>
+        {{ field_error(errors.ssh_public_keys, "ssh") }}
+      </div>
+    </section>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary" data-submit-btn data-progress-label="Mengirim permintaan…">Buat VPS</button>
+      <a class="btn btn-quiet" href="/">Batal</a>
+      <span class="spacer"></span>
+      <span class="small muted">Konfirmasi diminta setelah ini.</span>
+    </div>
+  </div>
+
+  <aside aria-label="Ringkasan biaya" data-cost-target aria-busy="false">
+    {% include "partials/cost_summary.html" %}
+  </aside>
+</form>
+{% endblock %}

@@ -1,0 +1,38 @@
+{
+  "servers": {
+    "server": [
+      {
+        "uuid": "00a1b2c3-d4e5-4f60-8a7b-0123456789ab",
+        "title": "web-1",
+        "hostname": "web-1.example.com",
+        "zone": "fi-hel1",
+        "plan": "1xCPU-1GB",
+        "state": "started",
+        "core_number": "1",
+        "memory_amount": "1024",
+        "created": 1735689600,
+        "license": "0",
+        "tags": { "tag": [] },
+        "labels": { "label": [] },
+        "plan_ipv4_bytes": "1048576",
+        "plan_ipv6_bytes": "0"
+      },
+      {
+        "uuid": "00b2c3d4-e5f6-4071-8b8c-123456789abc",
+        "title": "db-1",
+        "hostname": "db-1.example.com",
+        "zone": "de-fra1",
+        "plan": "2xCPU-4GB",
+        "state": "stopped",
+        "core_number": "2",
+        "memory_amount": "4096",
+        "created": 1735776000,
+        "license": "0",
+        "tags": { "tag": ["db"] },
+        "labels": { "label": [] },
+        "plan_ipv4_bytes": "0",
+        "plan_ipv6_bytes": "0"
+      }
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{% from "macros/ui.html" import alert_block, flash_list %}
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Masuk · autocrate-upcloud</title>
+  <script src="/static/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<main class="login-wrap" id="main-content">
+  <form class="login-card" method="post" action="/login">
+    <p class="brand">autocrate<small>upcloud</small></p>
+    <h1>Masuk ke dashboard</h1>
+    {{ flash_list(flashes) }}
+    {% if error %}
+      {{ alert_block("danger", error, "Tidak ada perubahan yang dilakukan." if locked_seconds else ("Sisa percobaan sebelum jeda: " ~ attempts_left ~ "." if attempts_left is not none else "")) }}
+    {% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next_path" value="{{ next_path }}">
+    <div class="field">
+      <label for="username">Username</label>
+      <input class="input" id="username" name="username" value="{{ username }}" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block" data-submit-btn data-progress-label="Memeriksa…" {% if locked_seconds %}disabled{% endif %}>Masuk</button>
+    <p class="hint">Sesi berakhir otomatis setelah {{ (settings.session_max_age_seconds // 3600) }} jam. Tidak ada pendaftaran mandiri.</p>
+  </form>
+</main>
+<script src="/static/js/app.js" defer></script>
+</body>
+</html>

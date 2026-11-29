@@ -1,0 +1,289 @@
+"""Test wizard /create end-to-end lewat Dispatcher.
+
+Menguji: urutan langkah, tombol Kembali/Batal, validasi input, ringkasan biaya,
+konfirmasi, perlindungan klik dua kali, dan password sekali pakai.
+"""
+
+from __future__ import annotations
+
+
+from aiogram.fsm.storage.base import StorageKey
+
+ED25519 = "ssh-ed25519 eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg= uji@local"
+
+
+def key() -> StorageKey:
+    return StorageKey(bot_id=42, chat_id=111, user_id=111)
+
+
+async def state_of(harness) -> str | None:
+    return await harness.storage.get_state(key())
+
+
+async def data_of(harness) -> dict:
+    return await harness.storage.get_data(key())
+
+
+async def walk_to_summary(harness, *, ssh: bool = True) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:plan:1xCPU-1GB")
+    await harness.click("act:os:01000000-0000-4000-9000-000000000001")
+    await harness.click("act:storage:next")
+    await harness.send("app-1.example.com")
+    if ssh:
+        await harness.send(ED25519)
+    else:
+        await harness.click("act:ssh:password")
+
+
+# ---------------------------------------------------------------------------
+# Langkah-langkah
+# ---------------------------------------------------------------------------
+async def test_wizard_langkah_awal(harness) -> None:
+    await harness.send("/create")
+    assert "Pilih zone" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:zone"
+
+    await harness.click("act:zone:fi-hel1")
+    assert "Pilih plan" in harness.last_text()
+    assert "fi-hel1" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:plan"
+
+    await harness.click("act:plan:1xCPU-1GB")
+    assert "Pilih sistem operasi" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:os"
+
+    await harness.click("act:os:01000000-0000-4000-9000-000000000001")
+    assert "Ukuran storage" in harness.last_text()
+    assert "Minimum: <code>10 GB</code>" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:storage"
+
+
+async def test_zone_privat_tidak_ditawarkan(harness) -> None:
+    await harness.send("/create")
+    assert "fi-hel2" not in harness.all_text()
+
+
+async def test_wizard_sampai_ringkasan_dengan_ssh(harness) -> None:
+    await walk_to_summary(harness)
+    text = harness.last_text()
+    assert "Ringkasan pembuatan VPS" in text
+    assert "app-1.example.com" in text
+    # 1 core 2.40 + 1 GiB 3.60 + 10 GB maxiops 0.60 = 6.60
+    assert "USD 6,60" in text
+    assert "1 SSH key" in text
+    assert await state_of(harness) == "CreateFlow:confirm"
+
+    data = await data_of(harness)
+    assert data["zone"] == "fi-hel1"
+    assert data["plan"] == "1xCPU-1GB"
+    assert data["storage_size_gb"] == 10
+    assert data["idempotency_key"]
+    assert "password" not in data
+
+
+async def test_summary_tombol_konfirmasi_dan_navigasi(harness) -> None:
+    await walk_to_summary(harness)
+    labels = [label for row in harness.last_markup_rows() for label, _ in row]
+    assert "Konfirmasi dan buat" in labels
+    assert "Kembali" in labels
+    assert "Batal" in labels
+    assert all(len(row) <= 2 for row in harness.last_markup_rows())
+
+
+# ---------------------------------------------------------------------------
+# Validasi & navigasi
+# ---------------------------------------------------------------------------
+async def test_hostname_tidak_valid_menampilkan_pesan_jelas(harness) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:plan:1xCPU-1GB")
+    await harness.click("act:os:01000000-0000-4000-9000-000000000001")
+    await harness.click("act:storage:next")
+    await harness.send("app_1.example.com")
+    assert "Tidak berhasil" in harness.last_text()
+    assert "garis bawah" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:hostname"
+
+
+async def test_storage_kustom_di_luar_batas(harness) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:plan:1xCPU-1GB")
+    await harness.click("act:os:01000000-0000-4000-9000-000000000001")
+    await harness.send("3")
+    assert "minimal 10 GB" in harness.last_text()
+
+    await harness.send("banyak")
+    assert "harus angka bulat" in harness.last_text()
+
+    await harness.send("30")
+    assert "Hostname" in harness.last_text()
+    assert (await data_of(harness))["storage_size_gb"] == 30
+
+
+async def test_ssh_key_tidak_valid_ditolak(harness) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:plan:1xCPU-1GB")
+    await harness.click("act:os:01000000-0000-4000-9000-000000000001")
+    await harness.click("act:storage:next")
+    await harness.send("app-1.example.com")
+    # state SSH: kirim key rusak
+    await harness.send("ssh-ed25519 bukan-base64")
+    assert "Tidak berhasil" in harness.last_text()
+    assert "base64" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:ssh"
+
+
+async def test_tombol_kembali_dari_plan_ke_zone(harness) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:back:zone")
+    assert "Pilih zone" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:zone"
+
+
+async def test_tombol_kembali_dari_ringkasan_ke_ssh(harness) -> None:
+    await walk_to_summary(harness)
+    await harness.click("act:back:ssh")
+    assert "SSH public key" in harness.last_text()
+    assert await state_of(harness) == "CreateFlow:ssh"
+
+
+async def test_batal_di_tengah_wizard(harness) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:cancel")
+    assert "Dibatalkan" in harness.last_text()
+    assert await state_of(harness) is None
+
+
+async def test_paginasi_plan(harness) -> None:
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    data_before = await data_of(harness)
+    # 3 plan aktif di fixture → satu halaman; klik halaman berikut tidak tersedia
+    assert data_before["page"] == 0
+    labels = [label for row in harness.last_markup_rows() for label, _ in row]
+    assert "Sebelumnya" not in labels
+
+
+# ---------------------------------------------------------------------------
+# Konfirmasi & pembuatan
+# ---------------------------------------------------------------------------
+async def test_konfirmasi_membuat_server_dry_run_dan_menampilkan_login(harness) -> None:
+    await walk_to_summary(harness)
+    await harness.click("act:create:confirm")
+
+    text = harness.all_text()
+    assert "Membuat VPS" in text
+    assert "VPS siap dipakai" in text
+    assert "ssh root@203.0.113." in text
+    assert "Mode DRY_RUN aktif" in harness.last_text() or "DRY_RUN" in text
+    assert await state_of(harness) is None
+
+    # Server tercatat di service dry-run dan log
+    assert harness.service.dry_state.count_active() == 1
+    from app.db import repository as repo
+
+    with harness.db.begin() as session:
+        rows, total = repo.list_logs(session)
+    assert total == 1
+    assert rows[0].action == "create_server"
+    assert rows[0].status == "ok"
+    assert rows[0].dry_run == 1
+
+    # Registry server tercatat
+    with harness.db.begin() as session:
+        created = repo.list_created_servers(session)
+    assert len(created) == 1
+    assert created[0].hostname == "app-1.example.com"
+
+
+async def test_pembuatan_dengan_password_menampilkan_sekali_tanpa_menyimpan(harness) -> None:
+    await walk_to_summary(harness, ssh=False)
+    await harness.click("act:create:confirm")
+
+    text = harness.last_text()
+    assert "Password sementara" in text
+    assert "DryRun-Passw0rd!" in text
+
+    # Password tidak tersimpan di FSM maupun log
+    from app.db import repository as repo
+
+    with harness.db.begin() as session:
+        rows, _ = repo.list_logs(session)
+    assert "DryRun-Passw0rd!" not in " ".join(row.message for row in rows)
+
+
+async def test_klik_dua_kali_tidak_membuat_dua_server(harness) -> None:
+    """Klik kedua memakai kunci idempotensi yang sama dari state FSM."""
+    await walk_to_summary(harness)
+    await harness.click("act:create:confirm")
+
+    # Simulasikan klik ganda pada pesan yang sama: state sudah dibersihkan,
+    # tetapi pengguna menekan tombol lama → callback data yang sama.
+    harness.reset_output()
+    await harness.click("act:create:confirm")
+
+    assert harness.service.dry_state.count_active() == 1
+    from app.db import repository as repo
+
+    with harness.db.begin() as session:
+        rows, total = repo.list_logs(session)
+    assert total == 1, [row.action for row in rows]
+    # State sudah kosong sehingga tidak ada pembuatan kedua; bot menampilkan
+    # salah satu dari: pesan sudah diproses, atau menu/detail (tanpa aksi tulis).
+    assert harness.texts() == [] or "VPS siap dipakai" not in harness.all_text()
+
+
+async def test_konfirmasi_ditolak_saat_kuota_penuh(harness) -> None:
+    # Isi kuota sampai batas
+    harness.service.settings.max_servers = 1
+    await walk_to_summary(harness)
+    await harness.click("act:create:confirm")
+    assert "VPS siap dipakai" in harness.last_text()
+
+    # Percobaan kedua harus ditolak dengan pesan kuota
+    harness.reset_output()
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:plan:1xCPU-1GB")
+    await harness.click("act:os:01000000-0000-4000-9000-000000000002")
+    await harness.click("act:storage:next")
+    await harness.send("app-2.example.com")
+    await harness.send(ED25519)
+    await harness.click("act:create:confirm")
+
+    assert "Batas 1 VPS" in harness.all_text()
+    assert harness.service.dry_state.count_active() == 1
+
+
+async def test_tidak_ada_teks_rahasia_di_pesan(harness) -> None:
+    await walk_to_summary(harness)
+    await harness.click("act:create:confirm")
+    all_text = harness.all_text()
+    assert "ucat_" not in all_text
+    assert "TELEGRAM" not in all_text
+    assert "UPCLOUD_API_TOKEN" not in all_text
+
+async def test_kunci_idempotensi_mencegah_dua_pembuatan_dari_state_sama(harness) -> None:
+    """Meski callback dipicu ulang dengan state yang sama, kunci mencegah duplikat."""
+
+    await walk_to_summary(harness)
+    from aiogram.fsm.storage.base import StorageKey
+
+    key = StorageKey(bot_id=42, chat_id=111, user_id=111)
+    data = await harness.storage.get_data(key)
+    await harness.storage.set_state(key, "CreateFlow:confirm")
+    await harness.storage.set_data(key, data)
+
+    await harness.click("act:create:confirm")
+    # Paksa kondisi klik ganda: state disiapkan lagi dengan kunci yang sama.
+    await harness.storage.set_state(key, "CreateFlow:confirm")
+    await harness.storage.set_data(key, data)
+    await harness.click("act:create:confirm")
+
+    assert harness.service.dry_state.count_active() == 1

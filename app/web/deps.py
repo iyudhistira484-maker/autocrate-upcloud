@@ -1,0 +1,227 @@
+"""Dependensi bersama untuk route web: auth, CSRF, service, DB, dan flash.
+
+Semua route dashboard memakai `APIRouter(dependencies=[Depends(require_admin),
+Depends(csrf_guard)])`; `csrf_guard` tidak melakukan apa pun untuk method aman
+(GET/HEAD/OPTIONS) sehingga aman dipasang di level router.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import Depends, Request
+from fastapi.responses import RedirectResponse
+from starlette.datastructures import MutableHeaders
+
+from app.core.config import Settings
+from app.core.errors import ForbiddenError
+from app.db.session import Database
+from app.upcloud.service import Actor, UpCloudService
+from app.web.security import CSRF_FORM_FIELD, CSRF_HEADER, CSRF_SESSION_KEY, csrf_matches, new_csrf_token
+
+logger = logging.getLogger(__name__)
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
+FLASH_KEY = "flash"
+SESSION_USER_KEY = "admin_user"
+
+
+# ---------------------------------------------------------------------------
+# Servis inti
+# ---------------------------------------------------------------------------
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_service(request: Request) -> UpCloudService:
+    return request.app.state.service
+
+
+def get_db(request: Request) -> Database:
+    return request.app.state.db
+
+
+def get_rate_limiter(request: Request):
+    return request.app.state.login_limiter
+
+
+# ---------------------------------------------------------------------------
+# CSRF
+# ---------------------------------------------------------------------------
+def ensure_csrf_token(request: Request) -> str:
+    """Ambil token CSRF sesi; buat sekali bila belum ada."""
+    token = request.session.get(CSRF_SESSION_KEY)
+    if not token:
+        token = new_csrf_token()
+        request.session[CSRF_SESSION_KEY] = token
+    return token
+
+
+def _client_ip(request: Request, settings: Settings) -> str:
+    if settings.trusted_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def get_client_ip(request: Request) -> str:
+    return _client_ip(request, get_settings(request))
+
+
+async def csrf_guard(request: Request) -> None:
+    """Tolak request tulis tanpa token CSRF yang cocok (403)."""
+    if request.method.upper() in SAFE_METHODS:
+        return
+    expected = request.session.get(CSRF_SESSION_KEY)
+    submitted = request.headers.get(CSRF_HEADER)
+    if not submitted:
+        content_type = request.headers.get("content-type", "")
+        if content_type.startswith(("application/x-www-form-urlencoded", "multipart/form-data")):
+            form = await request.form()
+            value = form.get(CSRF_FORM_FIELD)
+            submitted = value if isinstance(value, str) else None
+    if not csrf_matches(expected, submitted):
+        logger.warning("CSRF ditolak pada %s %s", request.method, request.url.path)
+        raise ForbiddenError(
+            "Sesi kedaluwarsa atau token keamanan tidak cocok.",
+            detail="Muat ulang halaman, lalu ulangi aksi. Tidak ada perubahan yang dilakukan.",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+def current_user(request: Request) -> str | None:
+    user = request.session.get(SESSION_USER_KEY)
+    return user if isinstance(user, str) and user else None
+
+
+def require_admin(request: Request) -> str:
+    user = current_user(request)
+    if user:
+        return user
+    raise LoginRequired(next_path=request.url.path + (f"?{request.url.query}" if request.url.query else ""))
+
+
+class LoginRequired(Exception):
+    """Sinyal redirect ke halaman login (ditangani exception handler)."""
+
+    def __init__(self, next_path: str = "/") -> None:
+        self.next_path = next_path
+
+
+def get_actor(request: Request) -> Actor:
+    user = current_user(request)
+    if not user:
+        raise LoginRequired(next_path=request.url.path)
+    return Actor(kind="web", id=user, label=f"web:{user}")
+
+
+# ---------------------------------------------------------------------------
+# Flash message (satu kali tampil)
+# ---------------------------------------------------------------------------
+def add_flash(request: Request, message: str, *, level: str = "success") -> None:
+    """Simpan pesan sekali tampil di sesi (tanpa data rahasia)."""
+    if level not in {"success", "info", "warning", "danger"}:
+        level = "info"
+    items = list(request.session.get(FLASH_KEY) or [])
+    items.append({"level": level, "message": message})
+    request.session[FLASH_KEY] = items[-3:]
+
+
+def pop_flashes(request: Request) -> list[dict[str, str]]:
+    items = request.session.pop(FLASH_KEY, []) or []
+    return [item for item in items if isinstance(item, dict) and item.get("message")]
+
+
+def flash_redirect(url: str, request: Request, message: str, *, level: str = "success") -> RedirectResponse:
+    add_flash(request, message, level=level)
+    return RedirectResponse(url, status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Utilitas respons
+# ---------------------------------------------------------------------------
+def is_htmx(request: Request) -> bool:
+    return request.headers.get("hx-request") == "true"
+
+
+def wants_partial(request: Request) -> bool:
+    return request.headers.get("hx-target") is not None
+
+
+def no_store(response):
+    """Cegah cache halaman yang memuat data akun."""
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def set_security_headers(response, *, settings: Settings):
+    headers = MutableHeaders(scope=response.scope) if hasattr(response, "scope") else None  # pragma: no cover
+    return headers
+
+
+def security_headers(settings: Settings, *, is_https: bool) -> dict[str, str]:
+    """Header keamanan dasar untuk semua respons HTML."""
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "same-origin",
+        "Content-Security-Policy": (
+            "default-src 'self'; "
+            "img-src 'self' data:; "
+            "style-src 'self'; "
+            "script-src 'self'; "
+            "font-src 'self'; "
+            "connect-src 'self'; "
+            "form-action 'self'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'none'"
+        ),
+    }
+    if is_https:
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return headers
+
+
+class PageContext(dict):
+    """Konteks template: subclass dict agar bisa di-merge dengan `**`."""
+
+    """Data yang selalu tersedia di template."""
+
+    def __init__(self, **values: Any) -> None:
+        super().__init__(**values)
+
+
+def page_context(request: Request, *, active_nav: str) -> PageContext:
+    return PageContext(
+        settings=get_settings(request),
+        active_nav=active_nav,
+        csrf_token=ensure_csrf_token(request),
+        flashes=pop_flashes(request),
+        admin_user=current_user(request),
+        dry_run=request.app.state.service.is_dry_run(),
+    )
+
+
+__all__ = [
+    "Depends",
+    "LoginRequired",
+    "add_flash",
+    "csrf_guard",
+    "current_user",
+    "ensure_csrf_token",
+    "flash_redirect",
+    "get_actor",
+    "get_client_ip",
+    "get_db",
+    "get_rate_limiter",
+    "get_service",
+    "get_settings",
+    "is_htmx",
+    "page_context",
+    "require_admin",
+    "security_headers",
+]

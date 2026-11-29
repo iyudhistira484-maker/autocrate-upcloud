@@ -1,0 +1,27 @@
+# Rahasia & data lokal tidak boleh masuk image.
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+/data/
+
+# Sampah pengembangan
+.git
+.gitignore
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+htmlcov
+.coverage
+tmp
+docs
+tests
+# scripts/smoke_web.py dipakai untuk verifikasi image, jadi tetap disertakan.
+requirements-dev.txt
+Dockerfile
+docker-compose.yml
+.dockerignore

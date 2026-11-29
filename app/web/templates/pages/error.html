@@ -1,0 +1,28 @@
+{% from "macros/ui.html" import alert_block %}
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ status_code }} · autocrate-upcloud</title>
+  <script src="/static/js/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<main class="page page-narrow" id="main-content">
+  <div class="page-head page-head-spaced">
+    <div>
+      <h1>{{ status_code }} — {{ title }}</h1>
+      <p class="lede">{{ message }}</p>
+    </div>
+  </div>
+  {{ alert_block("danger" if status_code >= 500 else "warning", title, message) }}
+  <div class="row">
+    <a class="btn btn-primary" href="/">Kembali ke daftar VPS</a>
+    {% if status_code == 403 %}<a class="btn btn-secondary" href="/login">Masuk ulang</a>{% endif %}
+  </div>
+</main>
+</body>
+</html>

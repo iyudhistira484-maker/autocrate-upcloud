@@ -1,0 +1,46 @@
+{
+  "storages": {
+    "storage": [
+      {
+        "access": "public",
+        "license": 0,
+        "size": 4,
+        "state": "online",
+        "title": "Debian GNU/Linux 12 (Bookworm)",
+        "type": "template",
+        "template_type": "cloud-init",
+        "uuid": "01000000-0000-4000-9000-000000000001"
+      },
+      {
+        "access": "public",
+        "license": 0,
+        "size": 4,
+        "state": "online",
+        "title": "Ubuntu Server 24.04 LTS (Noble Numbat)",
+        "type": "template",
+        "template_type": "cloud-init",
+        "uuid": "01000000-0000-4000-9000-000000000002"
+      },
+      {
+        "access": "public",
+        "license": 0.09,
+        "size": 30,
+        "state": "online",
+        "title": "Windows Server 2022 Standard",
+        "type": "template",
+        "template_type": "native",
+        "uuid": "01000000-0000-4000-9000-000000000003"
+      },
+      {
+        "access": "private",
+        "license": 0,
+        "size": 10,
+        "state": "online",
+        "title": "Template internal",
+        "type": "template",
+        "template_type": "cloud-init",
+        "uuid": "01000000-0000-4000-9000-000000000004"
+      }
+    ]
+  }
+}

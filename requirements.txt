@@ -1,0 +1,15 @@
+# ---------------------------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------------------------
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+aiogram==3.17.0
+httpx==0.28.1
+SQLAlchemy==2.0.36
+pydantic==2.10.4
+pydantic-settings==2.7.0
+Jinja2==3.1.5
+MarkupSafe==3.0.2
+python-multipart==0.0.20
+argon2-cffi==23.1.0
+itsdangerous==2.2.0

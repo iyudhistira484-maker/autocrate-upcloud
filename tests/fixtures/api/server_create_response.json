@@ -1,0 +1,32 @@
+{
+  "server": {
+    "uuid": "00c3d4e5-f6a7-4082-9c9d-23456789abcd",
+    "title": "app-1",
+    "hostname": "app-1.example.com",
+    "zone": "fi-hel1",
+    "plan": "1xCPU-1GB",
+    "state": "maintenance",
+    "core_number": "1",
+    "memory_amount": "1024",
+    "created": 1735862400,
+    "license": "0",
+    "progress": "10",
+    "password": "ContohPasswordSekaliPakai123",
+    "ip_addresses": {
+      "ip_address": [
+        { "address": "203.0.113.30", "access": "public", "family": "IPv4" }
+      ]
+    },
+    "storage_devices": {
+      "storage_device": [
+        {
+          "address": "virtio:0",
+          "storage": "01f3286c-a5ea-4670-8121-d0b9767d625c",
+          "storage_size": 25,
+          "storage_title": "Operating system disk",
+          "type": "disk"
+        }
+      ]
+    }
+  }
+}

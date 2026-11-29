@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import flash_list, alert_block, mono_value, confirm_dialog %}
+{% block title %}{{ server.hostname if server else 'VPS' }}{% endblock %}
+
+{% block crumbs %}
+<a href="/">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">{{ server.hostname if server else 'Tidak ditemukan' }}</span>
+{% endblock %}
+
+{% block content %}
+{{ flash_list(flashes) }}
+{% if error %}
+  {{ alert_block("danger", "Detail VPS tidak bisa dimuat", error ~ " " ~ error_detail, "/", "Kembali ke daftar") }}
+{% else %}
+
+<div class="page-head">
+  <div>
+    <h1 class="mono heading-inline">{{ server.hostname }}</h1>
+    <p class="meta-line">
+      <span class="badge" data-status="{{ server.state }}"><span class="dot" aria-hidden="true"></span>{{ server.state | status_label }}</span>
+      <span class="sep">·</span><span class="mono">{{ server.uuid | uuid_short }}</span>
+      <span class="sep">·</span><span>{{ server.zone }}</span>
+      {% if state_hint %}<span class="sep">·</span><span>{{ state_hint }}</span>{% endif %}
+    </p>
+  </div>
+  <div class="head-actions">
+    <form method="post" action="/servers/{{ server.uuid }}/power" data-power-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="start">
+      <button type="submit" class="btn btn-secondary" {% if not can_start %}disabled title="Start hanya untuk VPS yang berhenti"{% endif %}>Mulai</button>
+    </form>
+    <form method="post" action="/servers/{{ server.uuid }}/power" data-power-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="stop">
+      <button type="submit" class="btn btn-secondary" {% if not can_stop %}disabled title="Stop hanya untuk VPS yang berjalan"{% endif %}>Hentikan</button>
+    </form>
+    <form method="post" action="/servers/{{ server.uuid }}/power" data-power-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="restart">
+      <button type="submit" class="btn btn-secondary" {% if not can_restart %}disabled title="Mulai ulang hanya untuk VPS yang berjalan"{% endif %}>Mulai ulang</button>
+    </form>
+  </div>
+</div>
+
+<div class="form-grid">
+  <div class="form-main">
+    <div class="tabs" role="tablist" aria-label="Bagian detail">
+      <a href="/servers/{{ server.uuid }}" role="tab" aria-selected="true" aria-current="page">Ringkasan</a>
+      <a href="/servers/{{ server.uuid }}#storage" role="tab">Storage</a>
+      <a href="/logs?q={{ server.uuid }}" role="tab">Log VPS ini</a>
+    </div>
+
+    <section class="section" aria-labelledby="detail-ringkasan">
+      <h2 id="detail-ringkasan">Ringkasan</h2>
+      <dl class="dl">
+        <div><dt>IP publik (IPv4)</dt><dd>{% if server.public_ipv4 %}{{ mono_value(server.public_ipv4, "Salin IP") }}{% else %}<span class="muted">belum tersedia</span>{% endif %}</dd></div>
+        <div><dt>IPv6</dt><dd>{% if server.public_ipv6 %}{{ mono_value(server.public_ipv6, "Salin IPv6") }}{% else %}<span class="muted">tidak ada</span>{% endif %}</dd></div>
+        <div><dt>UUID</dt><dd>{{ mono_value(server.uuid, "Salin UUID") }}</dd></div>
+        <div><dt>Zone</dt><dd><span class="mono">{{ server.zone }}</span></dd></div>
+        <div><dt>Plan</dt><dd><span class="mono">{{ server.plan }}</span> · {{ server.core_number }} vCPU · {{ server.memory_mb | memory }}</dd></div>
+        <div><dt>Storage primer</dt><dd class="num">{{ server.primary_disk_gb }} GB</dd></div>
+        <div><dt>Dibuat</dt><dd>{{ server.created_at | dt(settings.display_timezone) }}</dd></div>
+        {% if created_by %}<div><dt>Dibuat oleh</dt><dd><span class="mono">{{ created_by }}</span></dd></div>{% endif %}
+        <div><dt>Firewall</dt><dd>{{ 'Aktif' if server.firewall else 'Tidak aktif' }}</dd></div>
+        <div><dt>Metadata</dt><dd>{{ 'Aktif' if server.metadata_enabled else 'Tidak aktif' }}</dd></div>
+      </dl>
+    </section>
+
+    <section class="section" aria-labelledby="detail-akses">
+      <h2 id="detail-akses">Akses</h2>
+      {% if server.public_ipv4 %}
+        <div class="ssh-command">
+          ssh {{ login_user }}@{{ server.public_ipv4 }}
+        </div>
+        <p class="hint">Login memakai SSH key yang dikirim saat pembuatan. Password sementara tidak disimpan aplikasi.</p>
+      {% else %}
+        <p class="muted">IP publik belum tersedia. Tunggu status <span class="mono">started</span>, lalu muat ulang halaman.</p>
+      {% endif %}
+    </section>
+
+    <section class="section" id="storage" aria-labelledby="detail-storage">
+      <h2 id="detail-storage">Storage</h2>
+      {% if server.storage_devices %}
+      <table class="mini-table">
+        <thead><tr><th scope="col">Perangkat</th><th scope="col">Judul</th><th scope="col" class="align-right">Ukuran</th></tr></thead>
+        <tbody>
+          {% for device in server.storage_devices %}
+          <tr>
+            <td class="mono small">{{ device.device_type or 'disk' }}{% if device.address %} {{ device.address }}{% endif %}</td>
+            <td>{{ device.title }}</td>
+            <td class="align-right num">{{ device.size_gb }} GB</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="hint">Storage ikut terhapus bila VPS dihapus dari aplikasi ini.</p>
+      {% else %}
+      <p class="muted">Tidak ada informasi storage pada respons ini.</p>
+      {% endif %}
+    </section>
+
+    <div class="danger-zone">
+      <h2>Hapus VPS</h2>
+      <p>VPS dihentikan dulu, menunggu status berhenti, lalu server dan seluruh storage-nya dihapus permanen. Tindakan ini tidak bisa dibatalkan.</p>
+      <div>
+        <button type="button" class="btn btn-danger" data-dialog-open="delete-dialog" {% if not can_delete %}disabled{% endif %}>Hapus VPS</button>
+      </div>
+    </div>
+
+    {{ confirm_dialog(
+        "delete-dialog",
+        "Hapus " ~ server.hostname ~ "?",
+        "Server dan storage-nya dihapus permanen. Ketik hostname untuk mengaktifkan tombol hapus.",
+        "Hapus permanen",
+        form_action="/servers/" ~ server.uuid ~ "/delete",
+        requires_text=server.hostname
+    ) }}
+  </div>
+
+  <aside aria-label="Biaya VPS">
+    <div class="cost">
+      <h2>Biaya</h2>
+      {% if monthly_cost is not none %}
+        <div class="cost-total">
+          <span>Total/bulan</span>
+          <span class="value">{{ monthly_cost | currency(currency) }}</span>
+        </div>
+        <p class="cost-note">Estimasi dari <code>/price</code> untuk plan dan storage saat ini, bukan tagihan final.</p>
+      {% else %}
+        <div class="cost-total"><span>Total/bulan</span><span class="value">—</span></div>
+        <p class="cost-note">{{ cost_reason or "Biaya belum tersedia dari data harga." }}</p>
+      {% endif %}
+      <p class="cost-note">Storage tetap ditagih saat server berhenti; komputasi tidak.</p>
+    </div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}
