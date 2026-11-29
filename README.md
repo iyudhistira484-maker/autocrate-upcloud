@@ -6,7 +6,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 > Status: **selesai (Tahap 7 dari 7)** — arsitektur, client UpCloud + service
 > layer, bot Telegram, kontrak desain, dashboard web, **Docker Compose, panduan
 > instalasi Ubuntu, troubleshooting**, serta **CI GitHub Actions** (tes, build
-> image + probe container, validasi berkas deploy). 481 test tanpa jaringan,
+> image + probe container, validasi berkas deploy). 492 test tanpa jaringan,
 > `ruff` bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup
 > dilewati tanpa kredensial) dan UI belum dilihat di browser sungguhan selama
 > pengembangan lokal — image-nya kini dibuktikan di CI, detail di
@@ -138,7 +138,7 @@ app/web       FastAPI: routes, templates, static, pipeline job
 deploy/       unit systemd + contoh Caddy/Nginx
 docs/         arsitektur, API, per tahap, instalasi, troubleshooting
 scripts/      smoke test
-tests/        481 test (core, upcloud, bot, web)
+tests/        492 test (core, upcloud, bot, web)
 .github/      workflow CI (tes, build image, validasi deploy)
 ```
 

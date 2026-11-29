@@ -61,6 +61,18 @@ def account_prefix(request: Request) -> str:
     return f"/a/{active.slug}"
 
 
+def redirect_to(request: Request, path: str, *, status_code: int = 303):
+    """`RedirectResponse` ke path di akun aktif (anti “keluar dari akun”).
+
+    Route yang mengalihkan ke halaman lain wajib memakai ini, bukan
+    `RedirectResponse("/servers/...")`, karena URL tanpa prefiks akan jatuh ke
+    akun bawaan — pengguna yang sedang di akun B tiba-tiba melihat akun A.
+    """
+    from fastapi.responses import RedirectResponse
+
+    return RedirectResponse(account_url(request, path), status_code=status_code)
+
+
 def account_url(request: Request, path: str) -> str:
     """Bangun URL yang mempertahankan akun aktif.
 
@@ -77,7 +89,7 @@ def account_url(request: Request, path: str) -> str:
 
 
 def _candidate_slugs(request: Request) -> list[str]:
-    """Urutan pencarian akun: URL, lalu akun yang diingat sesi."""
+    """Slug akun yang disebut URL (`/a/{slug}/…`); kosong bila tidak ada."""
     urls = [request.url.path]
     try:  # URL asli dari reverse proxy (mis. `next`)
         urls.append(str(request.url))
@@ -89,29 +101,9 @@ def _candidate_slugs(request: Request) -> list[str]:
         segments = [part for part in url.path.split("/") if part]
         if len(segments) >= 2 and segments[0] == "a":
             candidates.append(segments[1])
-    remembered = _session_get(request, "account_slug")
-    if isinstance(remembered, str) and remembered:
-        candidates.append(remembered)
+    # Akun **tidak** pernah diambil dari cookie/sesi: URL setiap halaman sudah
+    # menyebut akunnya, sehingga dua tab untuk dua akun tidak saling menimpa.
     return candidates
-
-
-def _session_get(request: Request, key: str):
-    """Baca sesi dengan aman: middleware akun berjalan di luar SessionMiddleware."""
-    if "session" not in request.scope:
-        return None
-    try:
-        return request.session.get(key)
-    except AssertionError:  # pragma: no cover - tidak ada SessionMiddleware
-        return None
-
-
-def _session_set(request: Request, key: str, value: str) -> None:
-    if "session" not in request.scope:
-        return
-    try:
-        request.session[key] = value
-    except AssertionError:  # pragma: no cover
-        return
 
 
 async def resolve_account(request: Request) -> ActiveAccount:
@@ -127,7 +119,6 @@ async def resolve_account(request: Request) -> ActiveAccount:
             found = registry.store.get_by_slug(slug)
             if found is not None and found.is_active:
                 snapshot = found
-                _session_set(request, "account_slug", found.slug)
                 break
         if snapshot is None and requested:
             # Slug eksplisit di URL tetapi tidak ada/nonaktif: jangan diam-diam

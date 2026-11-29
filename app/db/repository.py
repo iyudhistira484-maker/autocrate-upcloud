@@ -55,6 +55,7 @@ LOG_STATUSES = ("ok", "failed", "denied", "pending")
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class LogFilter:
+    account_id: int | None = None
     actor_kind: str | None = None
     actor_id: str | None = None
     action: str | None = None
@@ -75,8 +76,10 @@ def add_log(
     target_label: str = "",
     message: str = "",
     dry_run: bool = True,
+    account_id: int = DEFAULT_ACCOUNT_ID,
 ) -> ActivityLog:
     entry = ActivityLog(
+        account_id=account_id,
         actor_kind=actor_kind,
         actor_id=actor_id,
         action=action,
@@ -104,6 +107,8 @@ def list_logs(
     count_stmt = select(func.count(ActivityLog.id))
 
     conditions = []
+    if filters.account_id is not None:
+        conditions.append(ActivityLog.account_id == filters.account_id)
     if filters.actor_kind:
         conditions.append(ActivityLog.actor_kind == filters.actor_kind)
     if filters.actor_id:
@@ -301,23 +306,41 @@ def begin_idempotent_action(
     actor_kind: str,
     actor_id: str,
     action: str = "create_server",
+    account_id: int = DEFAULT_ACCOUNT_ID,
 ) -> tuple[IdempotencyKey, bool]:
     """Klaim kunci. Mengembalikan (row, sudah_ada).
 
     `sudah_ada=True` berarti aksi ini sudah pernah diklaim; pemanggil harus
     memeriksa `state` sebelum mengulang.
     """
-    existing = session.get(IdempotencyKey, key)
+    # Primary key gabungan (account_id, key) sejak skema v2: `session.get` butuh
+    # keduanya, bukan hanya `key`.
+    identity = {"account_id": int(account_id), "key": key}
+    existing = session.get(IdempotencyKey, identity)
     if existing is not None:
         return existing, True
-    row = IdempotencyKey(key=key, actor_kind=actor_kind, actor_id=actor_id, action=action, state="pending")
+    row = IdempotencyKey(
+        account_id=int(account_id),
+        key=key,
+        actor_kind=actor_kind,
+        actor_id=actor_id,
+        action=action,
+        state="pending",
+    )
     session.add(row)
     session.commit()
     return row, False
 
 
-def finish_idempotent_action(session: Session, key: str, *, state: str, server_uuid: str = "") -> None:
-    row = session.get(IdempotencyKey, key)
+def finish_idempotent_action(
+    session: Session,
+    key: str,
+    *,
+    state: str,
+    server_uuid: str = "",
+    account_id: int = DEFAULT_ACCOUNT_ID,
+) -> None:
+    row = session.get(IdempotencyKey, {"account_id": int(account_id), "key": key})
     if row is None:
         return
     row.state = state

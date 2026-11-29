@@ -54,7 +54,8 @@
         <button type="button" class="btn btn-icon theme-toggle" data-theme-toggle aria-label="Ganti tema" title="Ganti tema">
           {{ icon('moon', 16, 'icon icon-moon') }}{{ icon('sun', 16, 'icon icon-sun') }}
         </button>
-        <form method="post" action="{{ url_for('/logout') }}">
+        {# Logout selalu tanpa prefiks: sesi berlaku untuk semua akun. #}
+        <form method="post" action="/logout">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button type="submit" class="btn btn-quiet">Keluar</button>
         </form>

@@ -12,9 +12,11 @@ import logging
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import select
 
 from app.core.errors import AppError, ValidationError
 from app.db import repository as repo
+from app.db.models import DEFAULT_ACCOUNT_ID, UpCloudAccount
 from app.upcloud.accounts import AccountError, AccountRegistry, AccountStore
 from app.web.accounts import AccountNotFound, require_account
 from app.web.deps import add_flash, get_actor, get_db, page_context
@@ -66,16 +68,21 @@ def _render(
     form: dict | None = None,
     errors: dict[str, str] | None = None,
 ) -> Response:
-    store = _store(request)
-    accounts = store.list_snapshots()
+    registry = getattr(request.app.state, "registry", None)
+    # Tanpa kunci enkripsi registry tidak ada: halaman tetap dirender agar
+    # pengguna tahu apa yang harus diisi, bukan halaman galat.
+    accounts = registry.store.list_snapshots() if registry is not None else []
     context = page_context(request, active_nav="accounts")
+    multi_on = bool(getattr(request.app.state.settings, "multi_account_enabled", False))
     context.update(
         {
-            "account_rows": accounts,
+            # Tanpa MULTI_ACCOUNT_ENABLED, akun di database tidak dipakai untuk
+            # merutekan halaman: tampilkan penjelasan, bukan form yang sia-sia.
+            "account_rows": accounts if multi_on else [],
             "form": form or {},
             "errors": errors or {},
-            # Halaman ini ada hanya bila multi-akun aktif.
             "multi_account": True,
+            "multi_account_disabled": not multi_on,
         }
     )
     return request.app.state.templates.TemplateResponse(
@@ -83,7 +90,7 @@ def _render(
     )
 
 
-def _log(db, actor, message: str) -> None:
+def _log(db, actor, message: str, account_id: int | None = None) -> None:
     try:
         with db.begin() as session:
             repo.add_log(
@@ -97,6 +104,8 @@ def _log(db, actor, message: str) -> None:
                 target_label="Akun UpCloud",
                 message=message,
                 dry_run=True,
+                # Halaman akun bersifat global; catat di akun bawaan bila ada.
+                account_id=account_id or _default_account_id(db),
             )
             session.commit()
     except Exception:  # pragma: no cover - log tidak boleh menggagalkan aksi
@@ -111,6 +120,16 @@ async def _render_invalid(
     return await asyncio.to_thread(
         lambda: _render(request, status_code=422, form=form, errors=errors)
     )
+
+
+def _default_account_id(db) -> int:
+    """Akun pertama (id terkecil) untuk mencatat log halaman global."""
+    try:
+        with db.begin() as session:
+            first = session.scalars(select(UpCloudAccount.id).order_by(UpCloudAccount.id)).first()
+        return int(first) if first is not None else DEFAULT_ACCOUNT_ID
+    except Exception:  # pragma: no cover - DB belum siap
+        return DEFAULT_ACCOUNT_ID
 
 
 # --------------------------------------------------------------------------- daftar

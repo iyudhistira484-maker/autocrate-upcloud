@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, Response
 
 from app.core.errors import (
     AppError,
@@ -32,11 +32,13 @@ from app.core.formatting import (
 )
 from app.core.validation import validate_storage_size
 from app.db import repository as repo
+from app.db.models import DEFAULT_ACCOUNT_ID
 from app.db.session import Database
 from app.upcloud.capacity import compute_capacity
 from app.upcloud.models import ServerDetail, ServerSummary
 from app.upcloud.service import Actor, UpCloudService
 from app.web import pipeline
+from app.web.accounts import redirect_to
 from app.web.deps import (
     add_flash,
     ensure_csrf_token,
@@ -191,6 +193,7 @@ def _actor_log(
     label: str,
     message: str,
     service: UpCloudService,
+    account_id: int = DEFAULT_ACCOUNT_ID,
 ) -> None:
     try:
         with db.begin() as session:
@@ -205,6 +208,7 @@ def _actor_log(
                 target_label=label,
                 message=message,
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
     except Exception:  # pragma: no cover - log tidak boleh menggagalkan aksi utama
         logger.exception("gagal menulis log aktivitas")
@@ -330,7 +334,7 @@ async def _create_page_context(
         if not form.get("zone") and not zones:
             context["load_error"] = "Tidak ada zone publik yang tersedia dari UpCloud."
         prefill = await service.prefill_defaults()
-        saved = await asyncio.to_thread(_read_prefs, db)
+        saved = await asyncio.to_thread(_read_prefs, db, _account_id(request))
         # Preferensi tersimpan menang atas tebakan default dari API.
         for source in (saved, prefill):
             for key, value in source.items():
@@ -384,10 +388,10 @@ PREFS_TO_FORM = {
 }
 
 
-def _read_prefs(db: Database) -> dict[str, str]:
-    """Preferensi tersimpan di halaman Pengaturan, dipetakan ke nama field form."""
+def _read_prefs(db: Database, account_id: int = DEFAULT_ACCOUNT_ID) -> dict[str, str]:
+    """Preferensi tersimpan (milik akun ini), dipetakan ke nama field form."""
     with db.begin() as session:
-        stored = repo.get_settings_map(session)
+        stored = repo.get_settings_map(session, account_id=account_id)
     return {
         PREFS_TO_FORM[key]: value
         for key, value in stored.items()
@@ -441,7 +445,7 @@ async def server_create_form(request: Request, preset: int = 0) -> Response:
     form: dict[str, str] = {}
     if preset:
         db = get_db(request)
-        saved = await asyncio.to_thread(_get_preset_row, db, preset)
+        saved = await asyncio.to_thread(_get_preset_row, db, preset, _account_id(request))
         if saved is None:
             add_flash(request, "Preset tidak ditemukan.", level="warning")
         else:
@@ -459,9 +463,18 @@ async def server_create_form(request: Request, preset: int = 0) -> Response:
     return await _create_page_context(request, form=form)
 
 
-def _get_preset_row(db: Database, preset_id: int):
+def _account_id(request: Request) -> int:
+    """Akun aktif untuk data milik akun (preset, setelan, log)."""
+    active = getattr(request.state, "account", None)
+    if active is not None and active.snapshot is not None:
+        return int(active.snapshot.id)
+    return DEFAULT_ACCOUNT_ID
+
+
+def _get_preset_row(db: Database, preset_id: int, account_id: int = DEFAULT_ACCOUNT_ID):
+    """`None` bila preset milik akun lain (cegah pakai preset lintas akun)."""
     with db.begin() as session:
-        return repo.get_preset(session, preset_id)
+        return repo.get_preset(session, preset_id, account_id=account_id)
 
 
 @router.post("/servers/estimate", response_class=HTMLResponse)
@@ -502,7 +515,7 @@ async def server_create(request: Request) -> Response:
         idempotency_key = uuidlib.uuid4().hex
     existing = store.owned_by(idempotency_key, actor)
     if existing is not None:
-        return RedirectResponse(f"/servers/jobs/{existing.key}", status_code=303)
+        return redirect_to(request, f"/servers/jobs/{existing.key}", status_code=303)
 
     prefill_form = dict(raw)
     try:
@@ -526,7 +539,11 @@ async def server_create(request: Request) -> Response:
     try:
         with db.begin() as session:
             row, exists = repo.begin_idempotent_action(
-                session, key=key, actor_kind=actor.kind, actor_id=actor.id
+                session,
+                key=key,
+                actor_kind=actor.kind,
+                actor_id=actor.id,
+                account_id=_account_id(request),
             )
         if exists and row.state == "done" and row.server_uuid:
             add_flash(
@@ -534,10 +551,10 @@ async def server_create(request: Request) -> Response:
                 "Permintaan ini sudah diproses sebelumnya. Tidak ada server baru yang dibuat.",
                 level="warning",
             )
-            return RedirectResponse(f"/servers/{row.server_uuid}", status_code=303)
+            return redirect_to(request, f"/servers/{row.server_uuid}", status_code=303)
         if exists and row.state == "pending":
             add_flash(request, "Permintaan ini sedang diproses.", level="info")
-            return RedirectResponse("/", status_code=303)
+            return redirect_to(request, "/", status_code=303)
     except Exception:  # pragma: no cover - DB sementara tidak tersedia
         logger.exception("gagal memakai kunci idempotensi")
 
@@ -550,6 +567,7 @@ async def server_create(request: Request) -> Response:
         os_title=parsed.template_title,
         dry_run=service.is_dry_run(),
         key=key,
+        account_id=_account_id(request),
     )
     store.add(job)
     logger.info("job pembuatan dibuat key=%s form=%s", key, form_id)
@@ -558,7 +576,7 @@ async def server_create(request: Request) -> Response:
             pipeline.run_create_job(job, service=service, db=db, settings=settings)
         )
     )
-    return RedirectResponse(f"/servers/jobs/{key}", status_code=303)
+    return redirect_to(request, f"/servers/jobs/{key}", status_code=303)
 
 
 @router.get("/servers/jobs/{key}", response_class=HTMLResponse)
@@ -569,7 +587,7 @@ async def server_job_page(request: Request, key: str) -> Response:
     job = store.owned_by(key, actor)
     if job is None:
         add_flash(request, "Proses pembuatan tidak ditemukan atau sudah kedaluwarsa.", level="warning")
-        return RedirectResponse("/", status_code=303)
+        return redirect_to(request, "/", status_code=303)
     password = store.take_password(key, actor)
     return _render(
         request,
@@ -631,7 +649,7 @@ async def server_detail(request: Request, server_uuid: str) -> Response:
         server = await service.get_server(server_uuid)
     except UpCloudNotFoundError:
         add_flash(request, "VPS tidak ditemukan. Mungkin sudah dihapus.", level="warning")
-        return RedirectResponse("/", status_code=303)
+        return redirect_to(request, "/", status_code=303)
     except AppError as error:
         return _render(
             request,
@@ -731,7 +749,7 @@ async def server_power(
     actor = get_actor(request)
     if action not in POWER_ACTIONS:
         add_flash(request, "Aksi tidak dikenal.", level="danger")
-        return RedirectResponse(f"/servers/{server_uuid}", status_code=303)
+        return redirect_to(request, f"/servers/{server_uuid}", status_code=303)
 
     func = {
         "start": service.start_server,
@@ -752,13 +770,14 @@ async def server_power(
             label=server_uuid,
             message=message,
             service=service,
+            account_id=_account_id(request),
         )
         add_flash(
             request,
             f"{message} {detail}".strip(),
             level="danger",
         )
-        return RedirectResponse(f"/servers/{server_uuid}", status_code=303)
+        return redirect_to(request, f"/servers/{server_uuid}", status_code=303)
 
     _actor_log(
         db,
@@ -769,10 +788,11 @@ async def server_power(
         label=server.hostname or server_uuid,
         message=f"{server.uuid} -> {server.state}",
         service=service,
+        account_id=_account_id(request),
     )
     verb = {"start": "dijalankan", "stop": "dihentikan", "restart": "dimulai ulang"}[action]
     add_flash(request, f"VPS {verb}. Status sekarang: {status_label(server.state)}.")
-    return RedirectResponse(f"/servers/{server_uuid}", status_code=303)
+    return redirect_to(request, f"/servers/{server_uuid}", status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -794,13 +814,13 @@ async def server_delete(
     slot = store.slot(slot_key)
     if slot is not None and not slot.message:
         add_flash(request, "Penghapusan VPS ini sedang berjalan.", level="info")
-        return RedirectResponse(f"/servers/{server_uuid}", status_code=303)
+        return redirect_to(request, f"/servers/{server_uuid}", status_code=303)
 
     try:
         server = await service.get_server(server_uuid)
     except AppError as error:
         add_flash(request, error.message, level="danger")
-        return RedirectResponse("/", status_code=303)
+        return redirect_to(request, "/", status_code=303)
 
     if confirm_hostname.strip() != server.hostname:
         add_flash(
@@ -808,7 +828,7 @@ async def server_delete(
             "Konfirmasi tidak cocok. Ketik hostname VPS persis seperti yang ditampilkan. Tidak ada yang dihapus.",
             level="danger",
         )
-        return RedirectResponse(f"/servers/{server_uuid}", status_code=303)
+        return redirect_to(request, f"/servers/{server_uuid}", status_code=303)
 
     store.open_slot(slot_key, server.hostname)
     asyncio.create_task(
@@ -823,6 +843,7 @@ async def server_delete(
                 db=db,
                 store=store,
                 settings=settings,
+                account_id=_account_id(request),
             )
         )
     )
@@ -831,7 +852,7 @@ async def server_delete(
         f"Penghapusan {server.hostname} dimulai: VPS dihentikan dulu, lalu storage ikut dihapus.",
         level="info",
     )
-    return RedirectResponse("/", status_code=303)
+    return redirect_to(request, "/", status_code=303)
 
 
 async def _destroy_and_flash(
@@ -845,6 +866,7 @@ async def _destroy_and_flash(
     db: Database,
     store: pipeline.WebFlowStore,
     settings,  # noqa: ANN001 - Settings, dipakai untuk timeout
+    account_id: int = DEFAULT_ACCOUNT_ID,
 ) -> None:
     try:
         await asyncio.wait_for(
@@ -857,6 +879,7 @@ async def _destroy_and_flash(
                 service=service,
                 db=db,
                 store=store,
+                account_id=account_id,
             ),
             timeout=float(settings.server_state_timeout_seconds) + 120,
         )

@@ -14,6 +14,17 @@
 
 {{ flash_list(flashes) }}
 
+{% if multi_account_disabled %}
+<section class="panel" aria-labelledby="akun-mati-heading">
+  <h2 id="akun-mati-heading">Multi-akun belum diaktifkan</h2>
+  <p>Instalasi ini masih memakai satu akun dari berkas <code>.env</code> (<code>UPCLOUD_API_TOKEN</code>).</p>
+  <p>Untuk mengelola beberapa akun, set <code>MULTI_ACCOUNT_ENABLED=true</code> dan isi
+     <code>ACCOUNTS_ENCRYPTION_KEY</code>, lalu jalankan ulang aplikasi. Setelah itu akun bisa
+     ditambahkan dari halaman ini atau lewat CLI <code>python -m app.core.cli account-add</code>.</p>
+  <p class="hint">Token yang sudah ada di <code>.env</code> tetap dipakai sampai akun bawaan dibuat di database.</p>
+</section>
+{% else %}
+
 <section class="panel" aria-labelledby="akun-heading">
   <h2 id="akun-heading">Akun terdaftar</h2>
   {% if account_rows %}
@@ -160,4 +171,5 @@
     </div>
   </form>
 </section>
+{% endif %}
 {% endblock %}

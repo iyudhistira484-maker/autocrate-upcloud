@@ -36,7 +36,16 @@ def _render(request: Request, template: str, context: dict, *, status_code: int 
     return request.app.state.templates.TemplateResponse(request, template, merged, status_code=status_code)
 
 
-def _log(db: Database, actor, action: str, status: str, label: str, message: str, service: UpCloudService) -> None:
+def _log(
+    db: Database,
+    actor,
+    action: str,
+    status: str,
+    label: str,
+    message: str,
+    service: UpCloudService,
+    account_id: int = DEFAULT_ACCOUNT_ID,
+) -> None:
     try:
         with db.begin() as session:
             repo.add_log(
@@ -50,6 +59,7 @@ def _log(db: Database, actor, action: str, status: str, label: str, message: str
                 target_label=label,
                 message=message,
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
     except Exception:  # pragma: no cover
         logger.exception("gagal menulis log preset")
@@ -177,7 +187,7 @@ async def preset_create(request: Request) -> Response:
             )
 
     preset = await asyncio.to_thread(_create)
-    _log(db, actor, "create_preset", "ok", preset.name, f"preset #{preset.id} dibuat", service)
+    _log(db, actor, "create_preset", "ok", preset.name, f"preset #{preset.id} dibuat", service, account_id)
     add_flash(request, f"Preset “{preset.name}” disimpan.")
     return RedirectResponse(account_url(request, "/presets"), status_code=303)
 
@@ -257,7 +267,7 @@ async def preset_update(request: Request, preset_id: int) -> Response:
             )
 
     updated = await asyncio.to_thread(_update)
-    _log(db, actor, "update_preset", "ok", updated.name, f"preset #{preset_id} diperbarui", service)
+    _log(db, actor, "update_preset", "ok", updated.name, f"preset #{preset_id} diperbarui", service, account_id)
     add_flash(request, "Perubahan preset disimpan.")
     return RedirectResponse(account_url(request, "/presets"), status_code=303)
 
@@ -281,7 +291,7 @@ async def preset_delete(request: Request, preset_id: int) -> Response:
                 repo.delete_preset(session, current)
 
     await asyncio.to_thread(_delete)
-    _log(db, actor, "delete_preset", "ok", name, f"preset #{preset_id} dihapus", service)
+    _log(db, actor, "delete_preset", "ok", name, f"preset #{preset_id} dihapus", service, account_id)
     add_flash(request, f"Preset “{name}” dihapus.", level="info")
     return RedirectResponse(account_url(request, "/presets"), status_code=303)
 

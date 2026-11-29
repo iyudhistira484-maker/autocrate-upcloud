@@ -304,8 +304,11 @@ def page_context(
         account_prefix=f"/a/{active.slug}" if active is not None and active.multi else "",
         url_for=lambda path: account_url(request, path),
         multi_account=bool(active is not None and active.multi),
-        # Halaman /accounts hanya berguna bila registry multi-akun tersedia.
-        registry_ready=registry is not None,
+        # Menu Akun hanya berguna bila multi-akun benar-benar aktif: menambah
+        # akun di mode tunggal tidak mengubah apa pun.
+        registry_ready=bool(
+            registry is not None and getattr(get_settings(request), "multi_account_enabled", False)
+        ),
         **(extra or {}),
     )
 

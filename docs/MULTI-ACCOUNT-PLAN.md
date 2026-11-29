@@ -340,6 +340,37 @@ prioritas berubah, pekerjaan yang sudah ada tetap berguna.
 7. Middleware akun berjalan di luar `SessionMiddleware` sehingga
    `request.session` belum ada; akses sesi dibuat aman.
 
+### Audit Tahap 2 — bug yang ditemukan setelah rilis tahap (dan diperbaiki)
+
+Audit dilakukan dengan menjalankan aplikasi nyata (bukan hanya tes) memakai mock
+UpCloud dua token, plus log server. Yang ditemukan:
+
+1. **Kritis — proteksi klik-ganda mati total.** `idempotency_keys` punya primary
+   key gabungan `(account_id, key)` sejak skema v2, tetapi repository masih
+   `session.get(IdempotencyKey, key)` → `InvalidRequestError`; error ditelan
+   `except` sehingga kunci tidak pernah diklaim dan pemeriksaan “sudah pernah
+   diproses” tidak berjalan. Kini memakai identity dict + `account_id`.
+2. **Redirect keluar dari akun.** `POST /a/lab/servers` mengalihkan ke
+   `/servers/jobs/…` (tanpa prefiks) → jatuh ke akun bawaan. Semua redirect
+   internal sekarang lewat `redirect_to(request, path)`.
+3. **Log tercampur antar akun.** `list_logs` tidak memfilter `account_id` dan
+   `add_log` tidak mengisinya. Halaman Log kini per akun, dan setiap penulisan
+   log (web, pipeline, preset, setelan, akun) membawa `account_id`.
+4. **`?preset=<id>` selalu membaca akun bawaan** sehingga preset akun sendiri
+   “tidak ditemukan”, sementara preset akun lain justru bisa dipakai. Kini
+   dibatasi ke akun aktif.
+5. **Logout dari halaman berprefiks 404.** Form memakai `/a/{slug}/logout` yang
+   tidak pernah didaftarkan; logout kembali ke `/logout`.
+6. **Preferensi form lintas akun.** Halaman buat VPS membaca setelan tanpa
+   `account_id`, sehingga default zone/plan akun lain ikut terpakai.
+7. **Mode tunggal menampilkan menu Akun** dan form tambah akun yang tidak
+   berpengaruh; kini halaman `/accounts` hanya menjelaskan cara mengaktifkan
+   multi-akun dan menu disembunyikan.
+8. **Slug akun pernah dibaca dari sesi** sebagai cadangan; dihapus agar akun
+   hanya ditentukan URL (dua tab dua akun tidak saling menimpa).
+
+Setiap butir punya tes regresi di `tests/web/test_multi_account.py`.
+
 ### Belum dikerjakan (Tahap 3–6)
 
 CRUD akun di web sudah ada (bagian dari Tahap 3 rencana awal); yang tersisa:

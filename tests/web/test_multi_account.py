@@ -354,10 +354,11 @@ def test_halaman_akun_butuh_login(multi_client) -> None:
 
 
 def test_halaman_akun_menjelaskan_bila_multi_akun_belum_aktif(client) -> None:
-    """Tanpa ACCOUNTS_ENCRYPTION_KEY, halaman akun memberi pesan jelas, bukan 500."""
+    """Tanpa ACCOUNTS_ENCRYPTION_KEY, halaman akun menjelaskan, bukan 500."""
     # Fixture `client` sudah login (lihat tests/web/conftest.py).
     response = client.get("/accounts")
-    assert response.status_code == 409
+    assert response.status_code == 200
+    assert "Multi-akun belum diaktifkan" in response.text
     assert "ACCOUNTS_ENCRYPTION_KEY" in response.text
 
 
@@ -395,3 +396,198 @@ def test_post_url_lama_tidak_dialihkan_ke_prefiks(multi_client) -> None:
     token = _csrf(multi_client.get("/a/produksi/presets/new").text)
     response = multi_client.post("/presets", data={"csrf_token": token, "name": "x"})
     assert response.status_code != 307
+
+
+# ---------------------------------------------------------------------------
+# Regresi: bug yang ditemukan saat audit Tahap 2
+# ---------------------------------------------------------------------------
+def _create_lab_preset(multi_db) -> int:
+    from app.db import repository as repo
+
+    with multi_db.begin() as session:
+        preset = repo.create_preset(
+            session,
+            {
+                "account_id": 2,
+                "name": "preset-lab",
+                "zone": "de-fra1",
+                "plan": "2xCPU-4GB",
+                "template_uuid": "01000000-0000-4000-9000-000000000001",
+                "template_title": "Debian",
+                "storage_size_gb": 50,
+                "storage_tier": "maxiops",
+            },
+        )
+        return int(preset.id)
+
+
+def test_preset_akun_sendiri_bisa_dipakai(multi_client, multi_db) -> None:
+    """Bug: `?preset=` selalu membaca akun bawaan, jadi preset akun sendiri
+    selalu 'tidak ditemukan'."""
+    preset_id = _create_lab_preset(multi_db)
+    _login(multi_client)
+    body = multi_client.get(f"/a/lab/servers/new?preset={preset_id}").text
+    assert "Preset tidak ditemukan" not in body
+    assert 'value="de-fra1" selected' in body
+    assert 'value="2xCPU-4GB" selected' in body
+
+
+def test_preset_akun_lain_tidak_bisa_dipakai_lewat_query(multi_client, multi_db) -> None:
+    """Preset akun 2 tidak boleh mengisi form akun 1."""
+    preset_id = _create_lab_preset(multi_db)
+    _login(multi_client)
+    body = multi_client.get(f"/a/produksi/servers/new?preset={preset_id}").text
+    assert "Preset tidak ditemukan" in body
+    assert 'value="de-fra1" selected' not in body
+
+
+def _valid_create_form(html: str) -> dict[str, str]:
+    import re
+
+    template = re.search(
+        r'<select class="select" id="template_uuid"[^>]*>\s*<option value="([^"]+)"', html
+    )
+    return {
+        "csrf_token": _csrf(html),
+        "form_id": re.search(r'name="form_id" value="([^"]+)"', html).group(1),
+        "idempotency_key": re.search(r'name="idempotency_key" value="([^"]+)"', html).group(1),
+        "zone": "fi-hel1",
+        "plan": "1xCPU-1GB",
+        "template_uuid": template.group(1),
+        "hostname": "audit-akun.example.com",
+        "storage_size_gb": "25",
+        "login_mode": "password",
+        "ssh_public_keys": "",
+    }
+
+
+def test_redirect_setelah_membuat_tetap_di_akun(multi_client) -> None:
+    """Bug: POST /a/lab/servers mengalihkan ke /servers/jobs/… (akun bawaan)."""
+    _login(multi_client)
+    form = _valid_create_form(multi_client.get("/a/lab/servers/new").text)
+    response = multi_client.post("/a/lab/servers", data=form)
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/a/lab/servers/jobs/"), response.headers["location"]
+
+
+DETAIL_UUID = "00a1b2c3-d4e5-4f60-8a7b-0123456789ab"
+
+
+def test_aksi_pada_halaman_detail_tetap_di_akun(multi_client) -> None:
+    _login(multi_client)
+    uuid = DETAIL_UUID
+    detail = multi_client.get(f"/a/lab/servers/{uuid}").text
+    token = _csrf(detail)
+    response = multi_client.post(f"/a/lab/servers/{uuid}/power", data={"csrf_token": token, "action": "restart"})
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/a/lab/servers/{uuid}"
+
+
+def test_logout_dari_halaman_berprefiks_berfungsi(multi_client) -> None:
+    """Bug: form keluar memakai /a/{slug}/logout yang tidak pernah terdaftar."""
+    _login(multi_client)
+    page = multi_client.get("/a/lab/").text
+    assert 'action="/logout"' in page
+    response = multi_client.post("/logout", data={"csrf_token": _csrf(page)})
+    assert response.status_code == 303
+    assert multi_client.get("/a/lab/").status_code == 303  # kembali ke login
+
+
+def test_setelan_akun_lain_tidak_mempengaruhi_form_buat(multi_client, multi_db) -> None:
+    """Bug: preferensi form dibaca tanpa account_id sehingga lintas akun."""
+    from app.db import repository as repo
+
+    with multi_db.begin() as session:
+        repo.set_setting(session, "default_zone", "sg-sin1", account_id=2)
+        repo.set_setting(session, "default_zone", "de-fra1", account_id=1)
+    _login(multi_client)
+    assert 'value="sg-sin1" selected' in multi_client.get("/a/lab/servers/new").text
+    assert 'value="de-fra1" selected' in multi_client.get("/a/produksi/servers/new").text
+
+
+def test_log_terpisah_per_akun(multi_client, multi_db) -> None:
+    """Bug: halaman Log menampilkan aktivitas semua akun."""
+    from app.db import repository as repo
+
+    with multi_db.begin() as session:
+        repo.add_log(
+            session, actor_kind="web", actor_id="admin", action="create_server",
+            target_label="rahasia-produksi", message="x", account_id=1,
+        )
+        repo.add_log(
+            session, actor_kind="web", actor_id="admin", action="create_server",
+            target_label="punya-lab", message="x", account_id=2,
+        )
+    _login(multi_client)
+    lab = multi_client.get("/a/lab/logs").text
+    assert "punya-lab" in lab
+    assert "rahasia-produksi" not in lab
+
+
+def test_log_aktivitas_tercatat_di_akun_yang_benar(multi_client, multi_db) -> None:
+    """Log preset yang dibuat di akun lab harus ber-account_id 2."""
+    from sqlalchemy import select
+
+    from app.db.models import ActivityLog
+
+    _login(multi_client)
+    page = multi_client.get("/a/lab/presets/new").text
+    token = _csrf(page)
+    multi_client.post(
+        "/a/lab/presets",
+        data={
+            "csrf_token": token,
+            "name": "preset-log-lab",
+            "zone": "fi-hel1",
+            "plan": "1xCPU-1GB",
+            "template_uuid": "01000000-0000-4000-9000-000000000001",
+            "storage_size_gb": "25",
+            "notes": "",
+        },
+    )
+    with multi_db.begin() as session:
+        rows = session.scalars(
+            select(ActivityLog).where(ActivityLog.action == "create_preset")
+        ).all()
+    assert rows and all(row.account_id == 2 for row in rows)
+
+
+def test_klik_ganda_di_akun_berprefiks_tidak_membuat_dua_job(multi_client, multi_app) -> None:
+    """Regresi kritis: PK idempotensi kini (account_id, key).
+
+    Sebelum diperbaiki, `session.get(IdempotencyKey, key)` melempar
+    InvalidRequestError sehingga proteksi klik ganda tidak berjalan sama sekali.
+    """
+    _login(multi_client)
+    form = _valid_create_form(multi_client.get("/a/lab/servers/new").text)
+    first = multi_client.post("/a/lab/servers", data=form)
+    second = multi_client.post("/a/lab/servers", data=form)
+    assert first.status_code == 303 and second.status_code == 303
+    assert first.headers["location"] == second.headers["location"]
+    # Kedua request menunjuk job yang sama (bukan dua job berbeda).
+    key = first.headers["location"].rsplit("/", 1)[-1]
+    assert multi_app.state.flows.get(key) is not None
+
+
+def test_kunci_idempotensi_terpisah_antar_akun(multi_db) -> None:
+    """Kunci yang sama di dua akun adalah dua aksi berbeda."""
+    from app.db import repository as repo
+
+    with multi_db.begin() as session:
+        _, exists_a = repo.begin_idempotent_action(
+            session, key="kunci-sama", actor_kind="web", actor_id="admin", account_id=1
+        )
+    with multi_db.begin() as session:
+        _, exists_b = repo.begin_idempotent_action(
+            session, key="kunci-sama", actor_kind="web", actor_id="admin", account_id=2
+        )
+    assert exists_a is False
+    assert exists_b is False
+
+
+def test_mode_tunggal_menyembunyikan_menu_dan_form_akun(client) -> None:
+    """Tanpa MULTI_ACCOUNT_ENABLED, halaman akun hanya menjelaskan cara aktifkan."""
+    body = client.get("/accounts").text
+    assert "Multi-akun belum diaktifkan" in body
+    assert 'name="token"' not in body
+    assert 'href="/accounts"' not in client.get("/").text

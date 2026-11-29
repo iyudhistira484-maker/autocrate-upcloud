@@ -167,6 +167,7 @@ async def settings_save(
                 target_label="preferensi form",
                 message="default zone/plan/template/storage diperbarui",
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
 
     await asyncio.to_thread(_save)
@@ -189,6 +190,8 @@ async def settings_refresh_cache(request: Request) -> Response:
         )
         return RedirectResponse(account_url(request, "/settings"), status_code=303)
 
+    account_id = _account_id(request)
+
     def _log():
         with db.begin() as session:
             repo.add_log(
@@ -202,6 +205,7 @@ async def settings_refresh_cache(request: Request) -> Response:
                 target_label="cache referensi",
                 message=f"dimuat ulang: {', '.join(sorted(ages))}",
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
 
     await asyncio.to_thread(_log)
