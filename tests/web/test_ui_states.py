@@ -215,3 +215,60 @@ def test_teks_utama_terhadap_latar_memenuhi_aa(client) -> None:
             bright, dim = max(luminance(fg), luminance(bg)), min(luminance(fg), luminance(bg))
             ratio = (bright + 0.05) / (dim + 0.05)
             assert ratio >= 7.0, f"{fg_name} di atas {bg_name} hanya {ratio:.2f}:1"
+
+
+def test_tidak_ada_inline_style_yang_diblokir_csp(client) -> None:
+    """CSP `style-src 'self'` tanpa 'unsafe-inline' memblokir atribut style.
+
+    Semua gaya harus lewat kelas di app.css agar tampilan benar di browser
+    sungguhan (bukan hanya di test yang tidak menegakkan CSP).
+    """
+    pages = ["/", "/servers/new", "/presets", "/presets/new", "/logs", "/settings"]
+    ditemukan = []
+    for path in pages:
+        body = client.get(path).text
+        for match in re.findall(r'<[^>]+\sstyle="[^"]*"[^>]*>', body):
+            ditemukan.append((path, match[:80]))
+    assert not ditemukan, f"inline style akan diblokir CSP: {ditemukan[:3]}"
+
+
+def test_csp_tidak_mengizinkan_inline_style(client) -> None:
+    headers = client.get("/").headers
+    csp = headers.get("content-security-policy", "")
+    assert "style-src 'self'" in csp
+    assert "unsafe-inline" not in csp
+
+
+def test_progress_bar_memakai_kelas_dan_batas_0_100(client) -> None:
+    css = _css(client)
+    assert ".progress-w-0 { width: 0%; }" in css
+    assert ".progress-w-100 { width: 100%; }" in css
+    # 101 kelas (0–100) + 1 kemunculan di komentar penjelas.
+    assert len(re.findall(r"\.progress-w-\d+ \{ width:", css)) == 101
+
+
+def test_tidak_ada_skrip_inline(client) -> None:
+    """CSP `script-src 'self'` memblokir <script> tanpa src.
+
+    Sebelumnya skrip settema ditulis inline, sehingga mode gelap tidak pernah
+    aktif di browser sungguhan (test berbasis HTML tidak menegakkan CSP).
+    """
+    from fastapi.testclient import TestClient
+
+    guest = TestClient(client.app, base_url="http://testserver", follow_redirects=False)
+    halaman = [(client, path) for path in ("/", "/servers/new", "/presets", "/logs", "/settings")]
+    halaman.append((guest, "/login"))
+    for visitor, path in halaman:
+        body = visitor.get(path).text
+        inline = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", body)
+        assert not inline, f"skrip inline di {path} akan diblokir CSP: {inline[:2]}"
+        assert '<script src="/static/js/theme-init.js">' in body, path
+
+
+def test_theme_init_tersedia_di_static(client) -> None:
+    response = client.get("/static/js/theme-init.js")
+    assert response.status_code == 200
+    assert "data-theme" in response.text
+    # Harus jalan sebelum CSS dimuat agar tidak berkedip.
+    body = client.get("/").text
+    assert body.index("theme-init.js") < body.index("css/tokens.css")

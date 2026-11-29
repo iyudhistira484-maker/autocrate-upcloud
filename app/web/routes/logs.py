@@ -75,9 +75,14 @@ async def logs_list(
     page = max(page, 1)
     limit = settings.log_page_size
 
+    # Nilai periode di luar daftar diabaikan (dan tidak lagi dipantulkan kembali
+    # ke dropdown sebagai pilihan palsu).
     since_days = None
     if days.isdigit() and int(days) in PERIODS:
         since_days = int(days)
+        days = str(int(days))
+    else:
+        days = ""
 
     filters = LogFilter(
         action=action or None,

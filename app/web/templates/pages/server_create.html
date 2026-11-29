@@ -92,7 +92,7 @@
         {{ field_error(errors.hostname, "hostname") }}
       </div>
 
-      <fieldset class="field" style="border:0;padding:0;margin:0">
+      <fieldset class="field fieldset-reset">
         <legend class="label">Cara masuk</legend>
         <label class="choice">
           <input type="radio" name="login_mode" value="ssh" {% if form.get('login_mode', 'ssh') == 'ssh' %}checked{% endif %}>

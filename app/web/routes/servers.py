@@ -30,6 +30,7 @@ from app.core.formatting import (
     status_hint,
     status_label,
 )
+from app.core.validation import validate_storage_size
 from app.db import repository as repo
 from app.db.session import Database
 from app.upcloud.models import ServerDetail, ServerSummary
@@ -388,6 +389,28 @@ async def _estimate_for_form(service: UpCloudService, form: dict[str, str]):
             plan=form.get("plan", ""),
             template_uuid=form.get("template_uuid", ""),
             storage_size_gb=int(form.get("storage_size_gb") or 10),
+        )
+        # Zone/plan/template divalidasi terhadap data API: tanpa ini, template
+        # yang tidak ada tetap menghasilkan angka seolah-olah valid.
+        zones = {zone.id for zone in await service.list_zones() if zone.public}
+        if spec.zone not in zones:
+            return None, f"Zone {spec.zone} tidak tersedia di UpCloud saat ini."
+        plans = {plan.name for plan in await service.list_plans() if plan.current_offering}
+        if spec.plan not in plans:
+            return None, f"Plan {spec.plan} tidak sedang ditawarkan UpCloud."
+        chosen = next(
+            (t for t in await service.list_templates() if t.uuid == spec.template_uuid), None
+        )
+        if chosen is None:
+            return None, "Sistem operasi yang dipilih tidak ditemukan pada data UpCloud."
+        spec = ServerSpec(
+            hostname=spec.hostname,
+            zone=spec.zone,
+            plan=spec.plan,
+            template_uuid=spec.template_uuid,
+            storage_size_gb=validate_storage_size(
+                form.get("storage_size_gb") or 10, minimum=max(chosen.size_gb, 10)
+            ),
         )
         estimate = await service.estimate_cost(spec)
     except (AppError, ValueError) as error:

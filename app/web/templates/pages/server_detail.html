@@ -15,7 +15,7 @@
 
 <div class="page-head">
   <div>
-    <h1 class="mono" style="font-size:var(--text-md)">{{ server.hostname }}</h1>
+    <h1 class="mono heading-inline">{{ server.hostname }}</h1>
     <p class="meta-line">
       <span class="badge" data-status="{{ server.state }}"><span class="dot" aria-hidden="true"></span>{{ server.state | status_label }}</span>
       <span class="sep">·</span><span class="mono">{{ server.uuid | uuid_short }}</span>

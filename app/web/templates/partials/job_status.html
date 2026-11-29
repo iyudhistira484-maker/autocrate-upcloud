@@ -3,9 +3,10 @@
 {% set states = job.steps | map(attribute='state') | list %}
 {% set done_count = states | select('equalto', 'selesai') | list | length %}
 {% set percent = ((done_count / (states | length)) * 100) | round(0, 'floor') | int if states else 0 %}
+{% set shown_percent = 100 if job.state == 'done' else (percent if percent <= 100 else 100) %}
 <section class="progress-panel" data-job-state="{{ job.state }}" aria-live="polite">
   <div class="row-between">
-    <h2 class="small" style="font-size:var(--text-md);font-weight:600">
+    <h2 class="small heading-inline">
       {% if job.state == 'pending' %}Menyiapkan proses
       {% elif job.state == 'running' %}Pembuatan VPS berjalan
       {% elif job.state == 'done' %}Pembuatan selesai
@@ -14,8 +15,8 @@
     {% if job.dry_run %}{{ dry_run_badge() }}{% endif %}
   </div>
 
-  <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ 100 if job.state == 'done' else percent }}" aria-label="Kemajuan pembuatan">
-    <span style="width: {{ 100 if job.state == 'done' else percent }}%"></span>
+  <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ shown_percent }}" aria-label="Kemajuan pembuatan">
+    <span class="progress-w-{{ shown_percent }}"></span>
   </div>
 
   <ol class="steps">

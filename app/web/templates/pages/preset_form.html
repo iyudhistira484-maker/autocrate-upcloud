@@ -71,7 +71,7 @@
 
       <div class="field">
         <label for="notes">Catatan (opsional)</label>
-        <textarea class="textarea" id="notes" name="notes" rows="3" maxlength="280" style="font-family:var(--font-sans)">{{ form.get('notes', '') }}</textarea>
+        <textarea class="textarea textarea-sans" id="notes" name="notes" rows="3" maxlength="280">{{ form.get('notes', '') }}</textarea>
         <p class="hint">Maksimal 280 karakter. Terlihat di daftar preset.</p>
         {{ field_error(errors.get('notes', ''), 'notes') }}
       </div>

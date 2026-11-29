@@ -7,17 +7,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>{% block title %}Dashboard{% endblock %} · autocrate-upcloud</title>
-  <script>
-    // Setel tema sebelum render agar tidak ada kedipan.
-    (function () {
-      try {
-        var stored = localStorage.getItem('theme');
-        var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var theme = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
-        document.documentElement.setAttribute('data-theme', theme);
-      } catch (e) { /* localStorage bisa diblokir; pakai default terang */ }
-    })();
-  </script>
+  {# Skrip terpisah (bukan inline) karena CSP: script-src 'self'. #}
+  <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/css/tokens.css">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">

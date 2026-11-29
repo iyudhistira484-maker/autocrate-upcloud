@@ -126,6 +126,76 @@ def test_estimasi_fragmen_htmx(client) -> None:
     assert "<html" not in response.text  # fragmen, bukan halaman penuh
 
 
+def test_estimasi_menolak_template_yang_tidak_ada_di_api(client) -> None:
+    """UUID template palsu tidak boleh menghasilkan angka seolah-olah valid."""
+    payload = create_payload(client)
+    response = client.post(
+        "/servers/estimate",
+        data={
+            "csrf_token": payload["csrf_token"],
+            "zone": payload["zone"],
+            "plan": payload["plan"],
+            "template_uuid": "00000000-dead-beef-0000-000000000000",
+            "storage_size_gb": "50",
+        },
+    )
+    assert response.status_code == 200
+    assert "Sistem operasi yang dipilih tidak ditemukan" in response.text
+    assert "USD" not in response.text
+
+
+def test_estimasi_menolak_plan_karena_dugaan(client) -> None:
+    payload = create_payload(client)
+    response = client.post(
+        "/servers/estimate",
+        data={
+            "csrf_token": payload["csrf_token"],
+            "zone": payload["zone"],
+            "plan": "99xCPU-999GB",
+            "template_uuid": payload["template_uuid"],
+            "storage_size_gb": "50",
+        },
+    )
+    assert response.status_code == 200
+    assert "tidak sedang ditawarkan" in response.text
+    assert "USD" not in response.text
+
+
+def test_estimasi_memakai_ukuran_minimum_template(client) -> None:
+    """Storage lebih kecil dari image OS dinaikkan ke minimum template."""
+    payload = create_payload(client)
+    response = client.post(
+        "/servers/estimate",
+        data={
+            "csrf_token": payload["csrf_token"],
+            "zone": payload["zone"],
+            "plan": payload["plan"],
+            "template_uuid": payload["template_uuid"],
+            "storage_size_gb": "10",
+        },
+    )
+    assert response.status_code == 200
+    assert "Ringkasan biaya" in response.text
+
+
+def test_estimasi_menolak_storage_di_luar_batas(client) -> None:
+    """Storage di atas batas ditolak, bukan dihitung jadi tagihan fantastis."""
+    payload = create_payload(client)
+    response = client.post(
+        "/servers/estimate",
+        data={
+            "csrf_token": payload["csrf_token"],
+            "zone": payload["zone"],
+            "plan": payload["plan"],
+            "template_uuid": payload["template_uuid"],
+            "storage_size_gb": "999999",
+        },
+    )
+    assert response.status_code == 200
+    assert "maksimal" in response.text
+    assert "USD 60.005" not in response.text
+
+
 def test_estimasi_tanpa_isian_tidak_mengarang_angka(client) -> None:
     token = _csrf(client.get("/servers/new").text)
     response = client.post("/servers/estimate", data={"csrf_token": token})

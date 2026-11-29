@@ -57,6 +57,15 @@ def test_log_filter_periode(client) -> None:
     assert "Log uji" in client.get("/logs?days=30").text
 
 
+def test_log_periode_di_luar_daftar_diabaikan(client) -> None:
+    """Nilai `days` aneh tidak boleh dipantulkan ke dropdown sebagai pilihan."""
+    _seed_logs(client)
+    body = client.get("/logs?days=99999").text
+    assert "Log uji" in body  # tanpa filter periode
+    assert 'value="99999"' not in body
+    assert 'selected' not in body.split('name="days"')[1].split("</select>")[0]
+
+
 def test_log_paginasi(client, web_db) -> None:
     from app.db import repository as repo
 
