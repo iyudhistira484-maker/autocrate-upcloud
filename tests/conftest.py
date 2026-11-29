@@ -150,9 +150,18 @@ class FakeClient:
             raise self.raises[("DELETE", path)]
         return {}
 
-    async def iter_all_pages(self, path: str, collection_key: str, item_key: str, *, params: Any = None) -> list[dict[str, Any]]:
+    async def iter_all_pages(
+        self,
+        path: str,
+        collection_key: str,
+        item_key: str,
+        *,
+        params: Any = None,
+    ) -> list[dict[str, Any]]:
         path = self._norm(path)
         self.calls.append(("GET*", path, params))
+        if ("GET", path) in self.raises:
+            raise self.raises[("GET", path)]
         if path in self.pages:
             return [item for page in self.pages[path] for item in page]
         if ("GET", path) in self.responses:

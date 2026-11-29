@@ -66,6 +66,10 @@ def normalize_hostname(value: str) -> str:
     return raw
 
 
+# Nama alternatif yang lebih eksplisit untuk pemakaian di handler.
+validate_hostname = normalize_hostname
+
+
 def validate_storage_size(value: str | int, *, minimum: int = MIN_STORAGE_GB) -> int:
     try:
         size = int(str(value).strip())
@@ -97,7 +101,8 @@ def _validate_single_ssh_key(key: str, index: int) -> str:
         )
     if len(blob) < 20 or len(blob) > 16_384:
         raise ValidationError(
-            f"SSH key baris {index} memiliki panjang data tidak wajar.", field="ssh_public_keys"
+            f"SSH key baris {index} tidak valid: bagian base64 terlalu pendek atau terlalu panjang.",
+            field="ssh_public_keys",
         )
     try:
         decoded = base64.b64decode(blob, validate=True)

@@ -1,0 +1,667 @@
+"""Wizard /create: zone → plan → OS → storage → hostname → SSH → ringkasan → buat.
+
+Catatan implementasi:
+- `service` disuntikkan middleware sebagai argumen handler.
+- `idempotency_key` dibuat sekali di awal wizard dan dipakai saat konfirmasi,
+  sehingga klik dua kali pada tombol konfirmasi tidak membuat dua server.
+- Password sementara tidak pernah masuk FSM `data`; ia hanya muncul dari
+  `CreateResult.one_time_password` dan langsung dikirim ke pengguna.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid as uuidlib
+
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, Message
+
+from app.bot import keyboards, texts
+from app.bot.helpers import (
+    edit_or_send,
+    find_plan,
+    find_template,
+    safe_answer,
+)
+from app.bot.states import CreateFlow
+from app.core.config import get_settings
+from app.core.errors import (
+    AppError,
+    DuplicateRequestError,
+    InsufficientCreditsError,
+    QuotaExceededError,
+    ValidationError,
+)
+from app.core.formatting import format_currency
+from app.core.validation import validate_hostname, validate_ssh_public_keys, validate_storage_size
+from app.db import repository as repo
+from app.db.session import Database
+from app.upcloud.models import ServerDetail
+from app.upcloud.service import Actor, ServerSpec, UpCloudService
+
+logger = logging.getLogger(__name__)
+router = Router(name="create")
+
+PER_PAGE = 6
+
+
+# ---------------------------------------------------------------------------
+# Mulai
+# ---------------------------------------------------------------------------
+@router.message(Command("create"))
+async def cmd_create(message: Message, state: FSMContext, service: UpCloudService) -> None:
+    await state.clear()
+    try:
+        zones = [zone for zone in await service.list_zones() if zone.public]
+        plans = [plan for plan in await service.list_plans() if plan.current_offering]
+        templates = await service.list_templates()
+    except AppError as error:
+        await message.answer(texts.error_message(error.message, error.detail))
+        return
+
+    if not zones:
+        await message.answer("Tidak ada zone publik yang tersedia dari UpCloud.")
+        return
+    if not plans:
+        await message.answer("Tidak ada plan yang ditawarkan UpCloud.")
+        return
+    if not templates:
+        await message.answer("Tidak ada template OS publik yang tersedia.")
+        return
+
+    await state.set_state(CreateFlow.zone)
+    await state.update_data(page=0, idempotency_key=uuidlib.uuid4().hex)
+    await message.answer(
+        texts.zones_menu(),
+        reply_markup=keyboards.zones(zones, page=0, per_page=PER_PAGE),
+        disable_web_page_preview=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Zone
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.zone, F.data.startswith("act:zonepage:"))
+async def cb_zone_page(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    page = int(callback.data.rsplit(":", 1)[1])
+    zones = [zone for zone in await service.list_zones() if zone.public]
+    await state.update_data(page=page)
+    await safe_answer(callback)
+    await edit_or_send(callback, texts.zones_menu(), keyboards.zones(zones, page=page, per_page=PER_PAGE))
+
+
+@router.callback_query(CreateFlow.zone, F.data.startswith("act:zone:"))
+async def cb_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    zone_id = callback.data.split(":", 2)[2]
+    public_zones = {zone.id for zone in await service.list_zones() if zone.public}
+    if zone_id not in public_zones:
+        await safe_answer(callback, "Zone tidak tersedia", alert=True)
+        return
+
+    plans = [plan for plan in await service.list_plans() if plan.current_offering]
+    general = [plan for plan in plans if plan.family == "general_purpose"] or plans
+    cheapest_hint = None
+    if general:
+        cheapest = min(general, key=lambda p: (p.core_number, p.memory_mb))
+        templates = await service.list_templates()
+        linux = next((t for t in templates if not t.is_windows), templates[0] if templates else None)
+        if linux is not None:
+            estimate = await service.estimate_cost(
+                ServerSpec(
+                    hostname="contoh.local",
+                    zone=zone_id,
+                    plan=cheapest.name,
+                    template_uuid=linux.uuid,
+                    storage_size_gb=max(linux.size_gb, cheapest.storage_size_gb, 10),
+                )
+            )
+            if estimate.available:
+                cheapest_hint = (
+                    f"{cheapest.name} mulai {format_currency(estimate.monthly_total, estimate.currency)}"
+                )
+
+    await state.update_data(zone=zone_id, page=0)
+    await state.set_state(CreateFlow.plan)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.plan_menu(zone_id, cheapest_hint=cheapest_hint),
+        keyboards.plans(plans, page=0, per_page=PER_PAGE),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Plan
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.plan, F.data.startswith("act:planpage:"))
+async def cb_plan_page(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    page = int(callback.data.rsplit(":", 1)[1])
+    data = await state.get_data()
+    plans = [plan for plan in await service.list_plans() if plan.current_offering]
+    await state.update_data(page=page)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.plan_menu(str(data.get("zone", "")), cheapest_hint=None),
+        keyboards.plans(plans, page=page, per_page=PER_PAGE),
+    )
+
+
+@router.callback_query(CreateFlow.plan, F.data.startswith("act:back:zone"))
+async def cb_back_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    zones = [zone for zone in await service.list_zones() if zone.public]
+    data = await state.get_data()
+    page = int(data.get("page", 0) or 0)
+    await state.set_state(CreateFlow.zone)
+    await safe_answer(callback)
+    await edit_or_send(callback, texts.zones_menu(), keyboards.zones(zones, page=page, per_page=PER_PAGE))
+
+
+@router.callback_query(CreateFlow.plan, F.data.startswith("act:plan:"))
+async def cb_plan(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    plan_name = callback.data.split(":", 2)[2]
+    plan = await find_plan(service, plan_name)
+    if plan is None or not plan.current_offering:
+        await safe_answer(callback, "Plan tidak tersedia", alert=True)
+        return
+    data = await state.get_data()
+    templates = await service.list_templates()
+    await state.update_data(plan=plan.name, page=0)
+    await state.set_state(CreateFlow.os)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.os_menu(str(data.get("zone", ""))),
+        keyboards.templates(templates, page=0, per_page=PER_PAGE),
+    )
+
+
+# ---------------------------------------------------------------------------
+# OS
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.os, F.data.startswith("act:ospage:"))
+async def cb_os_page(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    page = int(callback.data.rsplit(":", 1)[1])
+    data = await state.get_data()
+    templates = await service.list_templates()
+    await state.update_data(page=page)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.os_menu(str(data.get("zone", ""))),
+        keyboards.templates(templates, page=page, per_page=PER_PAGE),
+    )
+
+
+@router.callback_query(CreateFlow.os, F.data.startswith("act:back:plan"))
+async def cb_back_plan(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    data = await state.get_data()
+    plans = [plan for plan in await service.list_plans() if plan.current_offering]
+    await state.set_state(CreateFlow.plan)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.plan_menu(str(data.get("zone", "")), cheapest_hint=None),
+        keyboards.plans(plans, page=0, per_page=PER_PAGE),
+    )
+
+
+@router.callback_query(CreateFlow.os, F.data.startswith("act:os:"))
+async def cb_os(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    template_uuid = callback.data.split(":", 2)[2]
+    template = await find_template(service, template_uuid)
+    if template is None:
+        await safe_answer(callback, "Template tidak ditemukan", alert=True)
+        return
+    await state.update_data(
+        template_uuid=template.uuid,
+        template_title=template.title,
+        storage_size_gb=max(template.size_gb, 10),
+    )
+    await state.set_state(CreateFlow.storage)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.storage_prompt(template.size_gb, max(template.size_gb, 10)),
+        keyboards.storage(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Storage
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.storage, F.data == "act:storage:next")
+async def cb_storage_default(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    size = max(int(data.get("storage_size_gb", 0) or 0), 10)
+    await state.update_data(storage_size_gb=size)
+    await state.set_state(CreateFlow.hostname)
+    await safe_answer(callback)
+    await edit_or_send(callback, texts.hostname_prompt(), keyboards.back_cancel(back="os"))
+
+
+@router.message(CreateFlow.storage)
+async def msg_storage(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    minimum = max(int(data.get("storage_size_gb", 10) or 10), 10)
+    try:
+        size = int((message.text or "").strip())
+    except ValueError:
+        await message.answer("Ukuran storage harus angka bulat dalam GB, misalnya 25.")
+        return
+    try:
+        size = validate_storage_size(size, minimum=minimum)
+    except ValidationError as error:
+        await message.answer(texts.error_message(error.message, error.detail))
+        return
+    await state.update_data(storage_size_gb=size)
+    await state.set_state(CreateFlow.hostname)
+    await message.answer(texts.hostname_prompt(), reply_markup=keyboards.back_cancel(back="storage"))
+
+
+# ---------------------------------------------------------------------------
+# Hostname
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.hostname, F.data == "act:back:storage")
+async def cb_back_storage(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    template_size = int(data.get("storage_size_gb", 10) or 10)
+    await state.set_state(CreateFlow.storage)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.storage_prompt(template_size, max(template_size, 10)),
+        keyboards.storage(),
+    )
+
+
+@router.message(CreateFlow.hostname)
+async def msg_hostname(message: Message, state: FSMContext) -> None:
+    try:
+        hostname = validate_hostname(message.text or "")
+    except ValidationError as error:
+        await message.answer(texts.error_message(error.message, error.detail))
+        return
+    await state.update_data(hostname=hostname)
+    await state.set_state(CreateFlow.ssh)
+    has_default = bool(get_settings().default_ssh_keys)
+    await message.answer(texts.ssh_prompt(has_default), reply_markup=keyboards.ssh(has_default_key=has_default))
+
+
+# ---------------------------------------------------------------------------
+# SSH
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.ssh, F.data == "act:ssh:default")
+async def cb_ssh_default(
+    callback: CallbackQuery, state: FSMContext, service: UpCloudService
+) -> None:
+    keys = get_settings().default_ssh_keys
+    if not keys:
+        await safe_answer(callback, "Key default belum diatur di .env", alert=True)
+        return
+    await state.update_data(ssh_public_keys="\n".join(keys), create_password=False)
+    await safe_answer(callback)
+    await send_summary(callback, state, service)
+
+
+@router.callback_query(CreateFlow.ssh, F.data == "act:ssh:password")
+async def cb_ssh_password(
+    callback: CallbackQuery, state: FSMContext, service: UpCloudService
+) -> None:
+    await state.update_data(ssh_public_keys="", create_password=True)
+    await safe_answer(callback, "Password sementara akan ditampilkan sekali")
+    await send_summary(callback, state, service)
+
+
+@router.callback_query(CreateFlow.ssh, F.data == "act:back:hostname")
+async def cb_back_hostname(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(CreateFlow.hostname)
+    await safe_answer(callback)
+    await edit_or_send(callback, texts.hostname_prompt(), keyboards.back_cancel(back="storage"))
+
+
+@router.message(CreateFlow.ssh)
+async def msg_ssh_keys(message: Message, state: FSMContext, service: UpCloudService) -> None:
+    try:
+        keys = validate_ssh_public_keys((message.text or "").splitlines())
+    except ValidationError as error:
+        await message.answer(texts.error_message(error.message, error.detail))
+        return
+    if not keys:
+        await message.answer("Tidak ada SSH key yang terbaca. Kirim key atau gunakan tombol di atas.")
+        return
+    await state.update_data(ssh_public_keys="\n".join(keys), create_password=False)
+    await send_summary(message, state, service)
+
+
+# ---------------------------------------------------------------------------
+# Ringkasan
+# ---------------------------------------------------------------------------
+async def _summary_text(service: UpCloudService, data: dict) -> tuple[str, ServerSpec]:
+    spec = await service.resolve_spec(
+        hostname=str(data.get("hostname", "")),
+        zone=str(data.get("zone", "")),
+        plan=str(data.get("plan", "")),
+        template_uuid=str(data.get("template_uuid", "")),
+        storage_size_gb=int(data.get("storage_size_gb", 0) or 0),
+        ssh_public_keys=str(data.get("ssh_public_keys", "")),
+        create_password=bool(data.get("create_password", False)),
+    )
+    estimate = await service.estimate_cost(spec)
+    text = texts.summary(
+        hostname=spec.hostname,
+        zone=spec.zone,
+        plan=spec.plan,
+        os_title=str(data.get("template_title", "")),
+        storage_gb=spec.storage_size_gb,
+        ssh_count=len(spec.ssh_public_keys),
+        estimate=estimate,
+        dry_run=service.is_dry_run(),
+    )
+    return text, spec
+
+
+async def send_summary(
+    target: Message | CallbackQuery, state: FSMContext, service: UpCloudService
+) -> None:
+    data = await state.get_data()
+    try:
+        text, _ = await _summary_text(service, data)
+    except AppError as error:
+        if isinstance(target, CallbackQuery):
+            await edit_or_send(target, texts.error_message(error.message, error.detail))
+        else:
+            await target.answer(texts.error_message(error.message, error.detail))
+        return
+    await state.set_state(CreateFlow.confirm)
+    if isinstance(target, CallbackQuery):
+        await edit_or_send(target, text, keyboards.summary())
+    else:
+        await target.answer(text, reply_markup=keyboards.summary(), disable_web_page_preview=True)
+
+
+@router.callback_query(CreateFlow.confirm, F.data == "act:back:ssh")
+async def cb_back_ssh(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(CreateFlow.ssh)
+    has_default = bool(get_settings().default_ssh_keys)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback, texts.ssh_prompt(has_default), keyboards.ssh(has_default_key=has_default)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Konfirmasi & pembuatan
+# ---------------------------------------------------------------------------
+@router.callback_query(CreateFlow.confirm, F.data == "act:create:confirm")
+async def cb_confirm(
+    callback: CallbackQuery,
+    state: FSMContext,
+    service: UpCloudService,
+    db: Database,
+    actor: Actor,
+) -> None:
+    data = await state.get_data()
+    key = str(data.get("idempotency_key") or uuidlib.uuid4().hex)
+
+    # Cegah klik dua kali: kunci klaim di DB. Bila sudah `done`, tampilkan hasil lama.
+    try:
+        with db.begin() as session:
+            row, exists = repo.begin_idempotent_action(
+                session, key=key, actor_kind=actor.kind, actor_id=actor.id
+            )
+        if exists and row.state == "done" and row.server_uuid:
+            await safe_answer(callback, "Permintaan ini sudah diproses", alert=True)
+            await callback.bot.send_message(
+                callback.from_user.id,
+                texts.error_message(
+                    "Permintaan pembuatan ini sudah diproses sebelumnya.",
+                    f"Server: {row.server_uuid}. Buka /list untuk melihatnya.",
+                ),
+                disable_web_page_preview=True,
+            )
+            return
+        if exists and row.state == "pending":
+            # Klik kedua saat aksi pertama masih berjalan: tidak ada aksi baru.
+            await safe_answer(callback, "Pembuatan sedang berjalan", alert=True)
+            return
+    except Exception:  # pragma: no cover - DB sementara tidak tersedia
+        logger.exception("gagal memakai kunci idempotensi")
+
+    await safe_answer(callback)
+    try:
+        _, spec = await _summary_text(service, data)
+    except AppError as error:
+        await edit_or_send(callback, texts.error_message(error.message, error.detail))
+        return
+
+    await state.set_state(CreateFlow.confirm)
+    await _run_creation(
+        target=callback,
+        state=state,
+        service=service,
+        db=db,
+        actor=actor,
+        spec=spec,
+        key=key,
+    )
+
+
+async def _run_creation(
+    *,
+    target: Message | CallbackQuery,
+    state: FSMContext,
+    service: UpCloudService,
+    db: Database,
+    actor: Actor,
+    spec: ServerSpec,
+    key: str,
+) -> None:
+    bot = target.bot
+    chat_id = (target.from_user.id if target.from_user else None) or getattr(
+        getattr(target, "chat", None), "id", None
+    )
+    progress_message = None
+    try:
+        progress_message = await bot.send_message(
+            chat_id,
+            texts.creation_progress("mengirim permintaan", 0, "menunggu"),
+            disable_web_page_preview=True,
+        )
+    except Exception:  # pragma: no cover
+        progress_message = None
+
+    stages_done: list[str] = []
+
+    async def on_progress(server: ServerDetail, elapsed: float) -> None:
+        stage = "membuat server"
+        if server.state == "maintenance":
+            stage = "menyiapkan disk dan jaringan"
+        elif server.state == "started":
+            stage = "server berjalan"
+        if progress_message is not None and stage not in stages_done:
+            stages_done.append(stage)
+            try:
+                await progress_message.edit_text(
+                    texts.creation_progress(stage, elapsed, server.state or "menunggu"),
+                    disable_web_page_preview=True,
+                )
+            except Exception:  # pragma: no cover
+                pass
+
+    try:
+        result = await service.create_server(spec, actor, idempotency_key=key)
+        # Username login diambil dari template agar tidak menebak.
+        template = await find_template(service, spec.template_uuid)
+        username = "Administrator" if template is not None and template.is_windows else "root"
+
+        server = await service.wait_until_started(
+            result.server.uuid,
+            on_progress=on_progress,
+            timeout_seconds=float(service.settings.server_state_timeout_seconds),
+        )
+    except DuplicateRequestError as error:
+        await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
+        await _finish_key(db, key, "failed")
+        await _log(db, actor, "create_server", "failed", spec.hostname, error.message, service)
+        await state.clear()
+        return
+    except (QuotaExceededError, InsufficientCreditsError) as error:
+        await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
+        await _finish_key(db, key, "failed")
+        await _log(db, actor, "create_server", "failed", spec.hostname, error.message, service)
+        await state.clear()
+        return
+    except AppError as error:
+        await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
+        await _finish_key(db, key, "failed")
+        await _log(db, actor, "create_server", "failed", spec.hostname, error.message, service)
+        await state.clear()
+        return
+    except Exception as error:  # pragma: no cover - jaring terakhir
+        logger.exception("pembuatan server gagal")
+        await _finish_progress(
+            progress_message,
+            texts.error_message("Pembuatan gagal karena kesalahan tak terduga.", type(error).__name__),
+        )
+        await _finish_key(db, key, "failed")
+        await _log(db, actor, "create_server", "failed", spec.hostname, type(error).__name__, service)
+        await state.clear()
+        return
+
+    await _finish_key(db, key, "done", server.uuid)
+    try:
+        with db.begin() as session:
+            repo.register_created_server(
+                session,
+                uuid=server.uuid,
+                title=server.title,
+                hostname=server.hostname,
+                zone=server.zone,
+                plan=server.plan,
+                template_uuid=spec.template_uuid,
+                storage_size_gb=spec.storage_size_gb,
+                actor_kind=actor.kind,
+                actor_id=actor.id,
+            )
+    except Exception:  # pragma: no cover
+        logger.exception("gagal mencatat registry server")
+
+    await _log(
+        db,
+        actor,
+        "create_server",
+        "ok",
+        spec.hostname,
+        f"{server.uuid} {server.zone} {spec.plan} {spec.storage_size_gb}GB",
+        service,
+        target_id=server.uuid,
+    )
+    await _finish_progress(
+        progress_message,
+        texts.login_instructions(server, username=username, password=result.one_time_password),
+        markup=keyboards.after_login(),
+    )
+    await state.clear()
+
+
+def _register_blocking(db: Database, server: ServerDetail, spec: ServerSpec, actor: Actor) -> None:
+    try:
+        with db.begin() as session:
+            repo.register_created_server(
+                session,
+                uuid=server.uuid,
+                title=server.title,
+                hostname=server.hostname,
+                zone=server.zone,
+                plan=server.plan,
+                template_uuid=spec.template_uuid,
+                storage_size_gb=spec.storage_size_gb,
+                actor_kind=actor.kind,
+                actor_id=actor.id,
+            )
+    except Exception:  # pragma: no cover
+        logger.exception("gagal mencatat registry server")
+
+
+async def _finish_progress(message, text: str, markup=None) -> None:
+    """Tampilkan hasil akhir. Bila edit gagal, kirim pesan baru agar tidak hilang."""
+    if message is None:
+        return
+    try:
+        await message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+        return
+    except Exception:
+        logger.warning("edit pesan progres gagal; mengirim pesan baru")
+    try:
+        await message.answer(text, reply_markup=markup, disable_web_page_preview=True)
+    except Exception:  # pragma: no cover
+        logger.exception("gagal mengirim hasil akhir pembuatan")
+
+
+async def _finish_key(db: Database, key: str, state_value: str, server_uuid: str = "") -> None:
+    await asyncio.to_thread(_finish_key_blocking, db, key, state_value, server_uuid)
+
+
+def _log_blocking(
+    db: Database,
+    actor: Actor,
+    action: str,
+    status: str,
+    label: str,
+    message: str,
+    service: UpCloudService,
+    *,
+    target_id: str = "",
+) -> None:
+    try:
+        with db.begin() as session:
+            repo.add_log(
+                session,
+                actor_kind=actor.kind,
+                actor_id=actor.id,
+                action=action,
+                status=status,
+                target_type="server",
+                target_id=target_id,
+                target_label=label,
+                message=message,
+                dry_run=service.is_dry_run(),
+            )
+    except Exception:  # pragma: no cover
+        logger.exception("gagal menulis log aktivitas")
+
+
+async def _log(
+    db: Database,
+    actor: Actor,
+    action: str,
+    status: str,
+    label: str,
+    message: str,
+    service: UpCloudService,
+    *,
+    target_id: str = "",
+) -> None:
+    await asyncio.to_thread(
+        _log_blocking,
+        db,
+        actor,
+        action,
+        status,
+        label,
+        message,
+        service,
+        target_id=target_id,
+    )
+
+
+def _finish_key_blocking(db: Database, key: str, state_value: str, server_uuid: str = "") -> None:
+    try:
+        with db.begin() as session:
+            repo.finish_idempotent_action(session, key, state=state_value, server_uuid=server_uuid)
+    except Exception:  # pragma: no cover
+        logger.exception("gagal menutup kunci idempotensi")

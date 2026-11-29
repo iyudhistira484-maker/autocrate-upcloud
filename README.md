@@ -3,9 +3,10 @@
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **Tahap 2 dari 6 selesai** — arsitektur, kontrak API terverifikasi,
-> client UpCloud async, service layer dengan aturan biaya & dry-run, serta
-> 172 unit test tanpa jaringan. Bot dan web menyusul.
+> Status: **Tahap 3 dari 6 selesai** — arsitektur, client UpCloud + service
+> layer, dan **bot Telegram lengkap** (buat, daftar, detail, start/stop/restart,
+> hapus, saldo, preset, log aktivitas). 229 test tanpa jaringan (57 di antaranya
+> alur bot end-to-end lewat `Dispatcher.feed_update`). Web dashboard menyusul.
 
 ## Dokumen
 
@@ -14,6 +15,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | prinsip, struktur folder, lapisan, model data, keamanan, rencana uji |
 | [`docs/UPCLOUD-API.md`](docs/UPCLOUD-API.md) | endpoint & field yang dipakai, catatan `VERIFIKASI` |
 | [`docs/STAGE-2.md`](docs/STAGE-2.md) | hasil Tahap 2: modul, keputusan, bug yang diperbaiki, batas pengujian |
+| [`docs/STAGE-3.md`](docs/STAGE-3.md) | hasil Tahap 3: perintah bot, alur, keputusan, bug, cara verifikasi |
 | [`.env.example`](.env.example) | seluruh konfigurasi yang dibaca aplikasi |
 
 ## Ringkasan stack
@@ -32,11 +34,30 @@ docker compose up -d --build
 Biarkan `DRY_RUN=true` sampai semua alur (buat, start/stop, hapus) dicoba tanpa
 menyentuh server nyata.
 
+## Bot Telegram
+
+```bash
+python -m app.bot.main          # long polling, butuh TELEGRAM_BOT_TOKEN + ALLOWED_TELEGRAM_IDS
+```
+
+| Perintah | Isi |
+|---|---|
+| `/start` | menu utama |
+| `/create` | wizard zone → plan → OS → storage → hostname → SSH → ringkasan → konfirmasi |
+| `/list` | daftar VPS dengan paginasi, detail, start/stop/restart, hapus |
+| `/balance` | saldo kredit dan batas resource |
+| `/presets` | buat cepat dari preset (konfirmasi tetap diminta) |
+| `/help` | ringkasan perintah |
+
+Hanya ID di `ALLOWED_TELEGRAM_IDS` yang dilayani. Pembuatan menunggu status
+`started`, lalu mengirim IP + cara login. Hapus selalu dua langkah: tombol, lalu
+mengetik hostname persis.
+
 ## Tahapan
 
 1. Arsitektur, struktur folder, `.env.example` — **selesai**
 2. Client UpCloud + unit test dengan mock — **selesai** (`docs/STAGE-2.md`)
-3. Bot Telegram
+3. Bot Telegram — **selesai** (`docs/STAGE-3.md`)
 4. Design token, daftar komponen, sketsa layout
 5. Web dashboard
 6. Docker, README instalasi Ubuntu, troubleshooting
