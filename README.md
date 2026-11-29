@@ -3,13 +3,14 @@
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **selesai (Tahap 6 dari 6)** — arsitektur, client UpCloud + service
-> layer, bot Telegram, kontrak desain, dashboard web, serta **Docker Compose,
-> panduan instalasi Ubuntu, dan troubleshooting**. 372 test tanpa jaringan
-> (114 di antaranya dashboard web + webhook, 60 alur bot end-to-end), `ruff`
-> bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup dilewati
-> tanpa kredensial) dan UI belum dilihat di browser sungguhan — detail di
-> `docs/STAGE-6.md`.
+> Status: **selesai (Tahap 7 dari 7)** — arsitektur, client UpCloud + service
+> layer, bot Telegram, kontrak desain, dashboard web, **Docker Compose, panduan
+> instalasi Ubuntu, troubleshooting**, serta **CI GitHub Actions** (tes, build
+> image + probe container, validasi berkas deploy). 405 test tanpa jaringan,
+> `ruff` bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup
+> dilewati tanpa kredensial) dan UI belum dilihat di browser sungguhan selama
+> pengembangan lokal — image-nya kini dibuktikan di CI, detail di
+> `docs/STAGE-6.md` dan `docs/STAGE-7.md`.
 
 ## Dokumen
 
@@ -22,6 +23,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Tahap 4: design token, kontras terukur, komponen, sketsa layout, aturan aksesibilitas |
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
 | [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
+| [`docs/STAGE-7.md`](docs/STAGE-7.md) | hasil Tahap 7: CI, `/readyz`, perbaikan IP di balik proxy, sinkronisasi dokumen |
 | [`docs/INSTALL-UBUNTU.md`](docs/INSTALL-UBUNTU.md) | pemasangan langkah demi langkah di Ubuntu 22.04/24.04 (Docker dan systemd) |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | masalah umum: start, login, token, pembuatan VPS, bot, tampilan, log |
 | [`.env.example`](.env.example) | seluruh konfigurasi yang dibaca aplikasi |
@@ -117,7 +119,8 @@ mengetik hostname persis.
 | `python -m app.core.cli db-init` | buat tabel SQLite (idempoten) |
 | `python -m scripts.smoke_web` | uji alur dashboard penuh tanpa jaringan/akun UpCloud |
 | `python -m scripts.smoke_dry_run` | uji alur service (butuh folder `tests/`, hanya untuk pengembangan) |
-| `GET /healthz` | status ringkas untuk healthcheck (`{"status":"ok","dry_run":true}`) |
+| `GET /healthz` | proses hidup, tanpa menyentuh DB/UpCloud (`{"status":"ok","version":"7","dry_run":true}`) |
+| `GET /readyz` | siap melayani: DB benar-benar bisa **ditulis** (200/503) |
 
 ## Struktur singkat
 
@@ -130,7 +133,8 @@ app/web       FastAPI: routes, templates, static, pipeline job
 deploy/       unit systemd + contoh Caddy/Nginx
 docs/         arsitektur, API, per tahap, instalasi, troubleshooting
 scripts/      smoke test
-tests/        372 test (core, upcloud, bot, web)
+tests/        405 test (core, upcloud, bot, web)
+.github/      workflow CI (tes, build image, validasi deploy)
 ```
 
 ## Tahapan
@@ -141,3 +145,4 @@ tests/        372 test (core, upcloud, bot, web)
 4. Design token, daftar komponen, sketsa layout — **selesai** (`docs/DESIGN.md`)
 5. Web dashboard — **selesai** (`docs/STAGE-5.md`)
 6. Docker, README instalasi Ubuntu, troubleshooting — **selesai** (`docs/STAGE-6.md`)
+7. CI, endpoint kesiapan, pengerasan rilis — **selesai** (`docs/STAGE-7.md`)

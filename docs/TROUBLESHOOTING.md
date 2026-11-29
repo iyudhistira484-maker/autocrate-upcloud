@@ -12,6 +12,7 @@ docker compose ps                       # web harus "running (healthy)"
 docker compose logs --tail=80 web
 ss -ltnp | grep 8000
 curl -v http://127.0.0.1:8000/healthz
+curl -v http://127.0.0.1:8000/readyz    # 503 = DB tidak bisa ditulis (volume/izin)
 ```
 
 | Gejala di log | Sebab | Perbaikan |

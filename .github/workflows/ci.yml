@@ -1,0 +1,184 @@
+# ---------------------------------------------------------------------------
+# CI autocrate-upcloud.
+#
+# Tujuan: setiap perubahan dibuktikan di lingkungan bersih, bukan hanya di mesin
+# pengembang. Tanpa rahasia apa pun — seluruh tes memakai API UpCloud palsu dan
+# kredensial contoh yang memang tertulis di repo.
+# ---------------------------------------------------------------------------
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Sandi: "ci-saja-tidak-rahasia". Hanya untuk container uji, bukan kredensial.
+  CI_ADMIN_HASH: "$argon2id$v=19$m=65536,t=3,p=4$NA9fWe4FR2vQOs4BYnba6w$F0sIXsIjBDogJoWxXNzIc1GfJfs7ffqSVXUEcYBx6Bw"
+  CI_SESSION_SECRET: "ci-secret-yang-cukup-panjang-untuk-menandatangani-cookie"
+
+jobs:
+  test:
+    name: pytest + ruff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Pasang dependensi
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check app scripts tests
+
+      - name: Tes unit & integrasi (mock)
+        run: pytest tests -q
+
+      - name: Smoke test CLI
+        run: |
+          python -m app.core.cli --help > /dev/null
+          python -m app.core.cli gen-secret | grep -Eq '^.{32,}$'
+          # Tanpa konfigurasi lengkap, check-config harus gagal dengan jelas (exit != 0).
+          if python -m app.core.cli check-config; then
+            echo "check-config seharusnya gagal tanpa .env" >&2
+            exit 1
+          fi
+
+  image:
+    name: build image + probe container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: autocrate-upcloud:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Jalankan container
+        run: |
+          docker run -d --name autocrate -p 127.0.0.1:8000:8000 \
+            -e UPCLOUD_API_TOKEN=ucat_ci_token_palsu \
+            -e ADMIN_USERNAME=admin \
+            -e ADMIN_PASSWORD_HASH="$CI_ADMIN_HASH" \
+            -e SESSION_SECRET="$CI_SESSION_SECRET" \
+            -e ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -e PUBLIC_BASE_URL=http://localhost:8000 \
+            -e DATABASE_URL=sqlite+pysqlite:////data/autocrate.db \
+            -e DRY_RUN=true \
+            autocrate-upcloud:ci
+
+      - name: Probe endpoint kesehatan & halaman login
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz > /tmp/health.json; then break; fi
+            sleep 2
+          done
+          cat /tmp/health.json; echo
+          python - <<'PY'
+          import json, urllib.request
+
+          for name, path in {"healthz": "/healthz", "readyz": "/readyz"}.items():
+              with urllib.request.urlopen(f"http://127.0.0.1:8000{path}", timeout=10) as res:
+                  assert res.status == 200, f"{name} -> {res.status}"
+                  print(name, json.load(res))
+
+          with urllib.request.urlopen("http://127.0.0.1:8000/login", timeout=10) as res:
+              body = res.read().decode()
+              assert res.status == 200
+              assert "csrf_token" in body, "halaman login tidak memuat token CSRF"
+              csp = res.headers.get("Content-Security-Policy", "")
+              assert "unsafe-inline" not in csp, "CSP melonggarkan inline"
+          print("login OK")
+          PY
+
+      - name: Aset statis & header keamanan
+        run: |
+          set -euo pipefail
+          for asset in /static/css/tokens.css /static/css/app.css /static/js/app.js /static/js/theme-init.js; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$asset")
+            echo "$asset -> $code"
+            test "$code" = "200"
+          done
+          curl -sI http://127.0.0.1:8000/login | tee /tmp/headers.txt
+          grep -qi 'x-content-type-options: nosniff' /tmp/headers.txt
+          grep -qi 'x-frame-options: DENY' /tmp/headers.txt
+
+      - name: Container berjalan sebagai non-root
+        run: |
+          set -euo pipefail
+          uid=$(docker exec autocrate id -u)
+          echo "uid=$uid"
+          test "$uid" != "0"
+
+      - name: Log container (selalu, untuk diagnosis)
+        if: always()
+        run: docker logs autocrate || true
+
+  deploy-files:
+    name: validasi compose, systemd & berkas deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # Test ini tetap mengimpor `tests/conftest.py`, yang membutuhkan httpx dan
+      # modul aplikasi (SQLAlchemy, pydantic, ...). Jadi dependensi runtime ikut
+      # dipasang — bukan hanya pytest + PyYAML (penyebab kegagalan run pertama).
+      - name: Pasang dependensi uji
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Tes berkas deployment
+        run: pytest tests/core/test_deploy_files.py tests/core/test_ci_workflow.py -q
+
+      - name: Validasi sintaks compose
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml config --quiet
+          rm -f .env
+
+      - name: Cek unit systemd
+        run: |
+          set -euo pipefail
+          for unit in deploy/autocrate-web.service deploy/autocrate-bot.service; do
+            echo "== $unit"
+            grep -q '^\[Service\]' "$unit"
+            grep -q '^User=' "$unit"
+            grep -q '^NoNewPrivileges=true' "$unit"
+            grep -q '^ProtectSystem=strict' "$unit"
+          done

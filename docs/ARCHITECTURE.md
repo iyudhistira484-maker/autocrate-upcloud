@@ -340,10 +340,19 @@ Arsitektur web sudah menyiapkan tempatnya:
 - `DRY_RUN=true` default. Untuk mode nyata: isi token valid, set
   `DRY_RUN=false`, naikkan `MAX_SERVERS` sesuai kebutuhan.
 - Log JSON-ish satu baris, level dari `LOG_LEVEL`, tanpa isi `.env`.
-- Kesehatan: `GET /healthz` (proses hidup) dan `GET /readyz` (DB dapat ditulis,
-  cache API terisi). Keduanya tanpa autentikasi dan tanpa data sensitif.
+- Kesehatan: `GET /healthz` (proses hidup, tidak menyentuh DB/UpCloud) dan
+  `GET /readyz` (membuktikan DB dapat **ditulis**, 200/503). Keduanya tanpa
+  autentikasi dan tanpa data sensitif. `/readyz` sengaja tidak memanggil UpCloud:
+  API lambat atau token kedaluwarsa bukan alasan me-restart container.
 - Docker: satu image (Python 3.12-slim, user non-root, volume `/data`),
-  `docker-compose.yml` menjalankan satu service `app` di port 8000.
+  `docker-compose.yml` menjalankan service `web` (port 8000, hanya localhost)
+  dan opsional `bot` (profil `bot`, long polling). Image di-build dan diprobe di
+  CI (`.github/workflows/ci.yml`), bukan hanya di mesin pengembang.
+- Di balik reverse proxy: `TRUSTED_PROXY_HEADERS=true` **wajib** disertai proxy
+  yang *menimpa* `X-Forwarded-For` (Caddy `header_up … {remote_host}`; Nginx
+  `proxy_set_header … $remote_addr`). Aplikasi mengambil entri paling kanan,
+  jadi header yang hanya ditambahkan (`$proxy_add_x_forwarded_for`) membuat rate
+  limit login bisa dilewati dengan memutar nilai dari klien.
 
 ---
 

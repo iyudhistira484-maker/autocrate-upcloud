@@ -12,6 +12,7 @@ middleware, agar route publik (`/login`, `/static`) tetap bisa diakses.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,6 +21,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -37,8 +39,22 @@ from app.web.templating import build_templates
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "5"
+APP_VERSION = "7"
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+def _touch_database(db: Database | None) -> None:
+    """Tulis-lalu-hapus satu baris untuk membuktikan DB benar-benar bisa ditulis.
+
+    `SELECT 1` saja tidak cukup: berkas SQLite yang read-only atau volume yang
+    penuh tetap lolos query baca, lalu gagal saat pengguna menyimpan preset.
+    """
+    if db is None:
+        raise RuntimeError("database belum diinisialisasi")
+    with db.begin() as session:
+        session.execute(text("CREATE TABLE IF NOT EXISTS _readyz_probe (id INTEGER PRIMARY KEY)"))
+        session.execute(text("DELETE FROM _readyz_probe"))
+        session.commit()
 
 
 class SecurityHeadersMiddleware:
@@ -260,7 +276,38 @@ def build_web_app(
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> JSONResponse:
-        return JSONResponse({"status": "ok", "dry_run": app.state.service is not None and app.state.service.is_dry_run()})
+        """Proses hidup. Tidak menyentuh DB/UpCloud agar tidak pernah menggantung."""
+        return JSONResponse(
+            {
+                "status": "ok",
+                "version": APP_VERSION,
+                "dry_run": app.state.service is not None and app.state.service.is_dry_run(),
+            }
+        )
+
+    @app.get("/readyz", include_in_schema=False)
+    async def readyz() -> JSONResponse:
+        """Siap melayani: DB dapat ditulis.
+
+        Sengaja **tidak** memanggil UpCloud: API yang sedang lambat atau token
+        kedaluwarsa bukan alasan me-restart container, dan healthcheck yang
+        memanggil API berbayar bisa menghabiskan kuota.
+        """
+        database = "ok"
+        detail = ""
+        try:
+            await asyncio.to_thread(_touch_database, app.state.db)
+        except Exception as error:  # pragma: no cover - jalur gagal diuji terpisah
+            database = "error"
+            detail = type(error).__name__
+            logger.warning("readyz: database tidak dapat ditulis (%s)", detail)
+        payload = {
+            "status": "ready" if database == "ok" else "belum siap",
+            "database": database,
+            "detail": detail,
+            "version": APP_VERSION,
+        }
+        return JSONResponse(payload, status_code=200 if database == "ok" else 503)
 
     @app.middleware("http")
     async def cache_headers(request: Request, call_next):

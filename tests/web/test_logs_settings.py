@@ -242,3 +242,37 @@ def test_semua_warna_lewat_token(client) -> None:
     tokens = client.get("/static/css/tokens.css").text
     for name in ("--bg", "--text", "--accent-solid", "--danger-solid", "--focus-ring"):
         assert name in tokens
+
+
+def test_healthz_menyertakan_versi_tanpa_data_rahasia(anon_client) -> None:
+    payload = anon_client.get("/healthz").json()
+    assert payload["status"] == "ok"
+    assert payload["version"]
+    # Tidak boleh membocorkan konfigurasi apa pun.
+    assert not {"token", "session_secret", "database_url"} & set(payload)
+
+
+def test_readyz_ok_saat_db_dapat_ditulis(anon_client) -> None:
+    response = anon_client.get("/readyz")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ready"
+    assert payload["database"] == "ok"
+
+
+def test_readyz_503_saat_db_gagal_ditulis(anon_client) -> None:
+    """Volume penuh / DB read-only harus terlihat sebagai belum siap, bukan 200."""
+    from app.web import app as app_module
+
+    def boom(db) -> None:
+        raise RuntimeError("read-only database")
+
+    original = app_module._touch_database
+    app_module._touch_database = boom
+    try:
+        response = anon_client.get("/readyz")
+    finally:
+        app_module._touch_database = original
+    assert response.status_code == 503
+    assert response.json()["database"] == "error"
+    assert response.json()["detail"] == "RuntimeError"
