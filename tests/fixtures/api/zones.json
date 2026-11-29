@@ -1,0 +1,10 @@
+{
+  "zones": {
+    "zone": [
+      { "id": "fi-hel1", "description": "Finland, Helsinki", "public": "yes" },
+      { "id": "de-fra1", "description": "Germany, Frankfurt", "public": "yes" },
+      { "id": "sg-sin1", "description": "Singapore, Singapore", "public": "yes" },
+      { "id": "fi-hel2", "description": "Finland, Helsinki (private)", "public": "no" }
+    ]
+  }
+}

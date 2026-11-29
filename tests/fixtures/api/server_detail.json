@@ -1,0 +1,37 @@
+{
+  "server": {
+    "uuid": "00a1b2c3-d4e5-4f60-8a7b-0123456789ab",
+    "title": "web-1",
+    "hostname": "web-1.example.com",
+    "zone": "fi-hel1",
+    "plan": "1xCPU-1GB",
+    "state": "started",
+    "core_number": "1",
+    "memory_amount": "1024",
+    "created": 1735689600,
+    "license": "0",
+    "firewall": "off",
+    "metadata": "yes",
+    "progress": "0",
+    "tags": { "tag": [] },
+    "labels": { "label": [] },
+    "ip_addresses": {
+      "ip_address": [
+        { "address": "203.0.113.20", "access": "public", "family": "IPv4" },
+        { "address": "10.0.0.20", "access": "private", "family": "IPv4" }
+      ]
+    },
+    "storage_devices": {
+      "storage_device": [
+        {
+          "address": "virtio:0",
+          "boot_disk": "1",
+          "storage": "01f3286c-a5ea-4670-8121-d0b9767d625b",
+          "storage_size": 25,
+          "storage_title": "Operating system disk",
+          "type": "disk"
+        }
+      ]
+    }
+  }
+}

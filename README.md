@@ -3,8 +3,9 @@
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **Tahap 1 dari 6 selesai** — arsitektur, struktur folder, `.env.example`,
-> dan kontrak API terverifikasi. Kode aplikasi diisi pada tahap berikutnya.
+> Status: **Tahap 2 dari 6 selesai** — arsitektur, kontrak API terverifikasi,
+> client UpCloud async, service layer dengan aturan biaya & dry-run, serta
+> 172 unit test tanpa jaringan. Bot dan web menyusul.
 
 ## Dokumen
 
@@ -12,6 +13,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | prinsip, struktur folder, lapisan, model data, keamanan, rencana uji |
 | [`docs/UPCLOUD-API.md`](docs/UPCLOUD-API.md) | endpoint & field yang dipakai, catatan `VERIFIKASI` |
+| [`docs/STAGE-2.md`](docs/STAGE-2.md) | hasil Tahap 2: modul, keputusan, bug yang diperbaiki, batas pengujian |
 | [`.env.example`](.env.example) | seluruh konfigurasi yang dibaca aplikasi |
 
 ## Ringkasan stack
@@ -33,7 +35,7 @@ menyentuh server nyata.
 ## Tahapan
 
 1. Arsitektur, struktur folder, `.env.example` — **selesai**
-2. Client UpCloud + unit test dengan mock
+2. Client UpCloud + unit test dengan mock — **selesai** (`docs/STAGE-2.md`)
 3. Bot Telegram
 4. Design token, daftar komponen, sketsa layout
 5. Web dashboard

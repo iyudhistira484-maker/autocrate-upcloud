@@ -1,0 +1,17 @@
+{
+  "account": {
+    "username": "contoh-user",
+    "credits": 42.5,
+    "credits_breakdown": {
+      "total_credits": 42.5,
+      "account_credits": { "paid_credits": 42.5, "debt_credits": 0, "max_debt": 0 }
+    },
+    "trial_mode": "0",
+    "resource_limits": {
+      "cores": 64,
+      "memory": 524288,
+      "storage_total": 40960,
+      "public_ipv4": 64
+    }
+  }
+}

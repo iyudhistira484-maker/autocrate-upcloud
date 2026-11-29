@@ -1,0 +1,34 @@
+{
+  "storages": {
+    "storage": [
+      {
+        "access": "private",
+        "encrypted": "no",
+        "labels": [],
+        "license": 0,
+        "size": 25,
+        "state": "online",
+        "tier": "maxiops",
+        "title": "Operating system disk",
+        "type": "normal",
+        "uuid": "01f3286c-a5ea-4670-8121-d0b9767d625b",
+        "zone": "fi-hel1",
+        "created": "2025-01-01T00:00:00Z"
+      },
+      {
+        "access": "private",
+        "encrypted": "no",
+        "labels": [],
+        "license": 0,
+        "size": 50,
+        "state": "online",
+        "tier": "maxiops",
+        "title": "Data disk",
+        "type": "normal",
+        "uuid": "01f3286c-a5ea-4670-8121-d0b9767d625c",
+        "zone": "fi-hel1",
+        "created": "2025-01-02T00:00:00Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "prices": {
+    "currency": "USD",
+    "zone": [
+      {
+        "name": "fi-hel1",
+        "server_core": {
+          "amount": 1,
+          "price": 2.4
+        },
+        "server_memory": {
+          "amount": 256,
+          "price": 0.9
+        },
+        "storage_maxiops": {
+          "amount": 1,
+          "price": 0.06
+        },
+        "storage_ssd": {
+          "amount": 1,
+          "price": 0.05
+        },
+        "storage_hdd": {
+          "amount": 1,
+          "price": 0.013
+        },
+        "storage_template": {
+          "amount": 1,
+          "price": 0.028
+        },
+        "ip_address": {
+          "amount": 1,
+          "price": 0.3
+        },
+        "firewall": {
+          "amount": 1,
+          "price": 0.5
+        },
+        "public_bandwidth_out": {
+          "amount": 1,
+          "price": 5
+        }
+      },
+      {
+        "name": "de-fra1",
+        "server_core": {
+          "amount": 1,
+          "price": 2.6
+        },
+        "server_memory": {
+          "amount": 256,
+          "price": 0.95
+        },
+        "public_bandwidth_out": {
+          "amount": 1,
+          "price": 5
+        }
+      }
+    ]
+  }
+}

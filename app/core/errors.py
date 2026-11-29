@@ -1,0 +1,282 @@
+"""Kesalahan aplikasi dan pemetaan error UpCloud.
+
+Aturan: pesan yang sampai ke pengguna selalu menjelaskan penyebab dan solusi,
+dan tidak pernah memuat token, header, atau body mentah dari UpCloud.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+class AppError(Exception):
+    """Kesalahan dasar yang aman ditampilkan ke pengguna."""
+
+    code = "APP_ERROR"
+    http_status = 400
+
+    def __init__(self, message: str, *, detail: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.detail = detail
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"code": self.code, "message": self.message}
+        if self.detail:
+            data["detail"] = self.detail
+        return data
+
+
+class ValidationError(AppError):
+    code = "VALIDATION_ERROR"
+    http_status = 422
+
+    def __init__(self, message: str, *, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+# ---------------------------------------------------------------------------
+# UpCloud
+# ---------------------------------------------------------------------------
+class UpCloudError(AppError):
+    code = "UPCLOUD_ERROR"
+    http_status = 502
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        super().__init__(message, detail=detail)
+        self.status_code = status_code
+        self.error_code = error_code
+
+
+class UpCloudAuthError(UpCloudError):
+    code = "UPCLOUD_AUTH_FAILED"
+    http_status = 502
+
+    def __init__(self, *, status_code: int | None = 401, error_code: str | None = None) -> None:
+        super().__init__(
+            "Token API UpCloud tidak valid atau kedaluwarsa.",
+            status_code=status_code,
+            error_code=error_code,
+            detail="Periksa UPCLOUD_API_TOKEN di .env, lalu jalankan ulang aplikasi.",
+        )
+
+
+class UpCloudPaymentError(UpCloudError):
+    code = "UPCLOUD_PAYMENT_REQUIRED"
+    http_status = 402
+
+    def __init__(self, *, status_code: int | None = 402, error_code: str | None = None) -> None:
+        super().__init__(
+            "Saldo akun UpCloud tidak mencukupi untuk aksi ini.",
+            status_code=status_code,
+            error_code=error_code,
+            detail="Tambah kredit di hub.upcloud.com lalu coba lagi.",
+        )
+
+
+class UpCloudForbiddenError(UpCloudError):
+    code = "UPCLOUD_FORBIDDEN"
+    http_status = 403
+
+    def __init__(self, *, status_code: int | None = 403, error_code: str | None = None) -> None:
+        super().__init__(
+            "Token API tidak punya izin untuk aksi ini.",
+            status_code=status_code,
+            error_code=error_code,
+            detail="Periksa hak akses token di hub.upcloud.com/account/api-tokens.",
+        )
+
+
+class UpCloudNotFoundError(UpCloudError):
+    code = "UPCLOUD_NOT_FOUND"
+    http_status = 404
+
+    def __init__(self, *, status_code: int | None = 404, error_code: str | None = None) -> None:
+        super().__init__(
+            "Sumber daya tidak ditemukan di UpCloud.",
+            status_code=status_code,
+            error_code=error_code,
+            detail="Kemungkinan sudah dihapus. Muat ulang daftar VPS.",
+        )
+
+
+class UpCloudConflictError(UpCloudError):
+    code = "UPCLOUD_CONFLICT"
+    http_status = 409
+
+    def __init__(self, *, status_code: int | None = 409, error_code: str | None = None, detail: str | None = None) -> None:
+        super().__init__(
+            "Status VPS tidak mendukung aksi ini.",
+            status_code=status_code,
+            error_code=error_code,
+            detail=detail or "Muat ulang detail VPS lalu jalankan aksi yang sesuai dengan statusnya.",
+        )
+
+
+class UpCloudBadRequestError(UpCloudError):
+    code = "UPCLOUD_BAD_REQUEST"
+    http_status = 400
+
+    def __init__(self, *, status_code: int | None = 400, error_code: str | None = None, detail: str | None = None) -> None:
+        super().__init__(
+            "UpCloud menolak permintaan karena konfigurasi tidak valid.",
+            status_code=status_code,
+            error_code=error_code,
+            detail=detail or "Periksa zone, plan, template, ukuran storage, dan SSH key.",
+        )
+
+
+class UpCloudRateLimitError(UpCloudError):
+    code = "UPCLOUD_RATE_LIMITED"
+    http_status = 429
+
+    def __init__(self, *, status_code: int | None = 429, error_code: str | None = None, detail: str | None = None) -> None:
+        super().__init__(
+            "Permintaan ke UpCloud dibatasi (terlalu banyak).",
+            status_code=status_code,
+            error_code=error_code,
+            detail=detail or "Tunggu beberapa saat lalu coba lagi.",
+        )
+
+
+class UpCloudUnavailableError(UpCloudError):
+    code = "UPCLOUD_UNAVAILABLE"
+    http_status = 503
+
+    def __init__(self, *, status_code: int | None = None, error_code: str | None = None, detail: str | None = None) -> None:
+        super().__init__(
+            "UpCloud tidak merespons dengan benar.",
+            status_code=status_code,
+            error_code=error_code,
+            detail=detail or "Coba lagi beberapa saat. Tidak ada perubahan yang dilakukan.",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Aturan bisnis
+# ---------------------------------------------------------------------------
+class QuotaExceededError(AppError):
+    code = "QUOTA_EXCEEDED"
+    http_status = 409
+
+
+class InsufficientCreditsError(AppError):
+    code = "INSUFFICIENT_CREDITS"
+    http_status = 402
+
+
+class CostLimitError(AppError):
+    code = "COST_LIMIT_EXCEEDED"
+    http_status = 409
+
+
+class DuplicateRequestError(AppError):
+    code = "DUPLICATE_REQUEST"
+    http_status = 409
+
+    def __init__(self, message: str = "Permintaan ini sudah diproses.", *, server_uuid: str | None = None) -> None:
+        super().__init__(message)
+        self.server_uuid = server_uuid
+
+
+class ServerStateTimeoutError(AppError):
+    code = "SERVER_STATE_TIMEOUT"
+    http_status = 504
+
+
+class NotConfiguredError(AppError):
+    code = "NOT_CONFIGURED"
+    http_status = 503
+
+
+# ---------------------------------------------------------------------------
+# Pemetaan respons UpCloud
+# ---------------------------------------------------------------------------
+# Kode error UpCloud yang punya arti khusus. Dataset lengkap tidak tersedia
+# secara pasti di dokumentasi publik, jadi hanya kode yang terdokumentasi dan
+# yang relevan untuk aplikasi ini yang dipetakan secara eksplisit.
+_AUTH_CODES = {
+    "AUTHENTICATION_FAILED",
+    "TOKEN_NOT_FOUND",
+    "TOKEN_EXPIRED",
+    "UNAUTHORIZED",
+    "INVALID_TOKEN",
+}
+_CONFLICT_CODES = {
+    "SERVER_STATE_ILLEGAL",
+    "SERVER_STATE_CONFLICT",
+    "SERVER_ALREADY_STARTED",
+    "SERVER_ALREADY_STOPPED",
+    "SERVER_IS_STARTED",
+    "SERVER_IS_STOPPED",
+    "ACTION_NOT_ALLOWED",
+}
+_BAD_REQUEST_CODES = {
+    "INVALID_REQUEST",
+    "VALIDATION_ERROR",
+    "ZONE_NOT_FOUND",
+    "ZONE_UNAVAILABLE",
+    "PLAN_NOT_FOUND",
+    "PLAN_NOT_AVAILABLE",
+    "STORAGE_NOT_FOUND",
+    "STORAGE_SIZE_INVALID",
+    "HOSTNAME_INVALID",
+    "SSH_KEY_INVALID",
+    "RESOURCE_LIMIT_REACHED",
+}
+
+
+def error_from_response(status_code: int, payload: Any) -> UpCloudError:
+    """Terjemahkan respons error UpCloud HTTP menjadi UpCloudError.
+
+    `payload` adalah body JSON yang sudah di-parse (boleh None / bukan dict).
+    Hanya `error_code` (bila aman) yang diteruskan; `error_message` dari
+    UpCloud tidak ditampilkan ke pengguna karena bisa memuat UUID internal.
+    """
+    error_code: str | None = None
+    message: str | None = None
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict):
+            raw_code = err.get("error_code")
+            raw_message = err.get("error_message")
+            if isinstance(raw_code, str) and raw_code.strip():
+                error_code = raw_code.strip()
+            if isinstance(raw_message, str) and raw_message.strip():
+                message = raw_message.strip()
+
+    # Pesan UpCloud hanya dipakai bila pendek dan tidak memuat data sensitif.
+    safe_detail = message if message and len(message) <= 200 and "token" not in message.lower() else None
+
+    if status_code == 401 or (error_code or "") in _AUTH_CODES:
+        return UpCloudAuthError(status_code=status_code, error_code=error_code)
+    if status_code == 402:
+        return UpCloudPaymentError(status_code=status_code, error_code=error_code)
+    if status_code == 403:
+        return UpCloudForbiddenError(status_code=status_code, error_code=error_code)
+    if status_code == 404:
+        return UpCloudNotFoundError(status_code=status_code, error_code=error_code)
+    if status_code == 429:
+        return UpCloudRateLimitError(status_code=status_code, error_code=error_code, detail=safe_detail)
+    if (error_code or "") in _CONFLICT_CODES:
+        return UpCloudConflictError(status_code=status_code, error_code=error_code, detail=safe_detail)
+    if (error_code or "") in _BAD_REQUEST_CODES or status_code == 400:
+        return UpCloudBadRequestError(status_code=status_code, error_code=error_code, detail=safe_detail)
+    if status_code == 409:
+        return UpCloudConflictError(status_code=status_code, error_code=error_code, detail=safe_detail)
+    if status_code >= 500:
+        return UpCloudUnavailableError(status_code=status_code, error_code=error_code, detail=safe_detail)
+    return UpCloudError(
+        "Permintaan ke UpCloud gagal.",
+        status_code=status_code,
+        error_code=error_code,
+        detail=safe_detail or "Coba lagi beberapa saat.",
+    )

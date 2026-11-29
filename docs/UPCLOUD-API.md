@@ -142,6 +142,18 @@ skema longgar (`prices.currency`, `prices.zone[]` berisi objek
 - `VERIFIKASI`: satuan waktu `price` (per jam vs per bulan) tidak dinyatakan
   tegas di dokumentasi baru. Asumsi bulanan diambil dari dokumentasi lama dan
   SDK; UI selalu menulis "estimasi" dan menyertakan catatan ini.
+- **Bentuk lama masih dipakai di lapangan.** Contoh respons di SDK resmi
+  (upcloud-python-api, `test/json_data/price.json`) menunjukkan zona TANPA
+  kunci `name` dan memakai nama item lama (`ip_address`,
+  `public_bandwidth_out`, `storage_ssd`). Skema baru memakai `prices.zone[]`
+  berisi `{amount, price}` per item. Parser `PriceBook.from_api` karena itu:
+  membaca `prices.currency`, menerima zona yang punya `name`, mengabaikan
+  objek non-harga, dan menandai `degraded=True` bila ada zona tanpa `name`
+  (estimasi lalu dikembalikan "tidak tersedia", bukan ditebak).
+- Kunci harga yang dipakai aplikasi: `server_core`, `server_memory`,
+  `storage_maxiops`, `storage_standard` (fallback `storage_ssd`),
+  `storage_hdd`. Bila salah satu tidak ada untuk zone, estimasi =
+  "tidak tersedia" beserta daftar komponen yang hilang.
 - Nama item plan (`server_plan_1xCPU-1GB`, ...) **tidak dipakai** sebagai
   sumber harga karena tidak semua plan ada di `/price`. Harga plan dihitung:
   `core_number * server_core` + `(memory_amount / server_memory.amount) *
@@ -239,6 +251,21 @@ Body minimal yang dipakai:
 
 ---
 
+## 6.5 Alternatif plan `custom` (belum dipakai)
+
+`GET /1.3/server_size` mengembalikan kombinasi core/memory yang tersedia untuk
+plan `custom`:
+
+```json
+{ "server_sizes": { "server_size": [ { "core_number": "2", "memory_amount": "4096" } ] } }
+```
+
+Aplikasi **tidak** memakai plan `custom` (dokumentasi menyatakan hanya tersedia
+untuk pelanggan baru melalui sales). Endpoint ini dicatat agar tidak dipakai
+secara keliru sebagai daftar plan.
+
+---
+
 ## 7. Batasan yang dipegang aplikasi
 
 1. Tidak ada UUID (zone/plan/template) atau nama plan yang ditanam di kode.
@@ -252,3 +279,8 @@ Body minimal yang dipakai:
 5. Setiap 402 → `UpCloudPaymentError` (saldo kurang).
 6. Setiap 404 → `UpCloudNotFoundError` (sumber daya sudah tidak ada).
 7. Setiap 409 saat aksi daya → `UpCloudConflictError` (state tidak mendukung).
+8. Parameter `type` untuk `GET /storage` tidak didokumentasikan eksplisit pada
+   spesifikasi baru (endpoint `/storage/{type}/{access}` adalah operasi
+   terpisah). Aplikasi mengambil `GET /storage` tanpa filter `type` lalu
+   menyaring `type == "normal"` di sisi aplikasi. **VERIFIKASI** saat uji
+   nyata bila jumlah storage besar: gunakan `/storage/normal/private`.
