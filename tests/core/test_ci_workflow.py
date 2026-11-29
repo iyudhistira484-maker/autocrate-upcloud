@@ -58,3 +58,18 @@ def test_job_image_memprob_kesehatan_dan_non_root(workflow: dict) -> None:
     assert "/healthz" in text
     assert "/readyz" in text
     assert "id -u" in text  # memastikan container tidak jalan sebagai root
+
+
+def test_setiap_job_yang_menjalankan_pytest_memasang_requirements(workflow: dict) -> None:
+    """Pytest selalu memuat `tests/conftest.py`, yang mengimpor httpx + aplikasi.
+
+    Kegagalan run pertama: job `deploy-files` hanya memasang pytest + PyYAML,
+    sehingga koleksi tes mati dengan `ModuleNotFoundError: httpx`.
+    """
+    for name, job in workflow["jobs"].items():
+        teks = "\n".join(str(step.get("run", "")) for step in job["steps"])
+        if "pytest" not in teks:
+            continue
+        assert "requirements-dev.txt" in teks or "requirements.txt" in teks, (
+            f"job {name} menjalankan pytest tanpa memasang dependensi runtime"
+        )

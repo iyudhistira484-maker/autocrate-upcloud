@@ -1,6 +1,8 @@
 # Tahap 7 — pengerasan rilis
 
-Status: **404 test lulus, 1 dilewati**, `ruff` bersih, CI siap di GitHub Actions.
+Status: **405 test lulus, 1 dilewati**, `ruff` bersih, CI sudah berjalan di GitHub
+Actions: job `test` dan `image` hijau (image benar-benar di-build dan container
+diprobe), job `deploy-files` gagal pada run pertama dan sudah diperbaiki.
 Dua bug nyata ditemukan dan diperbaiki pada tahap ini; keduanya tidak terlihat
 oleh tes lama karena hanya muncul dengan konfigurasi produksi.
 
@@ -91,11 +93,27 @@ GET /healthz -> {"status":"ok","version":"7","dry_run":true}
 GET /readyz  -> 200 {"status":"ready","database":"ok","detail":"","version":"7"}
 ```
 
-## 5. Batasan yang masih berlaku
+## 5. Run CI pertama di GitHub
 
-- Workflow belum pernah dijalankan di GitHub (repo belum punya riwayat run CI);
-  bentuk YAML dan perintahnya divalidasi secara lokal, langkah build image baru
-  terbukti saat run pertama.
+Run `46258799929` (PR #2):
+
+| Job | Hasil |
+|---|---|
+| `pytest + ruff` | **sukses** |
+| `build image + probe container` | **sukses** — Dockerfile akhirnya terbukti: build, container non-root, `/healthz`, `/readyz`, `/login`, CSP, aset statis, header keamanan |
+| `validasi compose, systemd & berkas deploy` | gagal → diperbaiki |
+
+Penyebab kegagalan: job itu hanya memasang `pytest` + `PyYAML`, padahal pytest
+selalu memuat `tests/conftest.py` yang mengimpor `httpx` dan modul aplikasi
+(SQLAlchemy, pydantic, ...). Akibatnya koleksi tes mati dengan
+`ModuleNotFoundError: httpx`, bukan karena berkas deploy salah. Perbaikan: job
+memakai `requirements-dev.txt`, dan `test_setiap_job_yang_menjalankan_pytest_...`
+menjaga agar job baru tidak mengulanginya.
+
+Celah yang sebelumnya dinyatakan "belum terbukti" (image Docker) kini **tertutup**
+oleh run tersebut.
+
+## 6. Batasan yang masih berlaku
 - Masih belum ada uji terhadap akun UpCloud nyata; tes integrasi tetap dilewati
   tanpa `UPCLOUD_API_TOKEN` + `UPCLOUD_LIVE_TEST=1`.
 - Tampilan belum diperiksa di browser sungguhan; temuan CSP pada Tahap 6 berasal
