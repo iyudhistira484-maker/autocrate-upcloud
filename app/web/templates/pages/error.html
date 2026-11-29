@@ -1,0 +1,36 @@
+{% from "macros/ui.html" import alert_block %}
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ status_code }} · autocrate-upcloud</title>
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('theme');
+        var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light'));
+      } catch (e) { /* default terang */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<main class="page" id="main-content" style="max-width:640px;margin:0 auto">
+  <div class="page-head" style="margin-top:var(--space-7)">
+    <div>
+      <h1>{{ status_code }} — {{ title }}</h1>
+      <p class="lede">{{ message }}</p>
+    </div>
+  </div>
+  {{ alert_block("danger" if status_code >= 500 else "warning", title, message) }}
+  <div class="row">
+    <a class="btn btn-primary" href="/">Kembali ke daftar VPS</a>
+    {% if status_code == 403 %}<a class="btn btn-secondary" href="/login">Masuk ulang</a>{% endif %}
+  </div>
+</main>
+</body>
+</html>

@@ -25,6 +25,7 @@ from typing import Any, Awaitable, Callable, Literal
 from app.core.config import Settings
 from app.core.errors import (
     CostLimitError,
+    DryRunBlockedError,
     DuplicateRequestError,
     InsufficientCreditsError,
     NotConfiguredError,
@@ -653,6 +654,16 @@ class UpCloudService:
         self._validate_power_action(known, action)
 
         if self.dry_run:
+            if not is_dry_uuid(server_uuid):
+                # DRY_RUN tidak boleh mengubah VPS nyata, dan tidak boleh
+                # berpura-pura berhasil. Jelaskan apa yang terjadi.
+                raise DryRunBlockedError(
+                    f"Mode DRY_RUN aktif: aksi {action} pada VPS yang sudah ada tidak dijalankan.",
+                    detail=(
+                        "Ubah DRY_RUN=false di .env lalu jalankan ulang aplikasi bila ingin "
+                        "benar-benar mengubah VPS ini."
+                    ),
+                )
             updated = await self.dry_state.set_state(
                 server_uuid,
                 {"start": "started", "stop": "stopped", "restart": "started"}[action],
@@ -800,6 +811,14 @@ class UpCloudService:
             )
 
         if self.dry_run:
+            if not is_dry_uuid(server_uuid):
+                raise DryRunBlockedError(
+                    "Mode DRY_RUN aktif: VPS yang sudah ada tidak dihapus.",
+                    detail=(
+                        "Tidak ada yang dihapus. Ubah DRY_RUN=false di .env bila ingin "
+                        "benar-benar menghapus VPS ini."
+                    ),
+                )
             await self.dry_state.delete_server(server_uuid)
             logger.info("dry-run: server %s dihapus oleh=%s", server_uuid, actor.kind)
             return
@@ -852,7 +871,9 @@ class UpCloudService:
             "zone": default_zone,
             "plan": default_plan,
             "template_uuid": default_template.uuid if default_template else "",
-            "storage_size_gb": str(default_template.size_gb if default_template else 0),
+            # Minimal 10 GB (batas bawah aplikasi) agar form tidak menawarkan
+            # ukuran yang akan ditolak validasi.
+            "storage_size_gb": str(max(default_template.size_gb, 10) if default_template else 10),
             "ssh_public_keys": "\n".join(self.settings.default_ssh_keys),
         }
 

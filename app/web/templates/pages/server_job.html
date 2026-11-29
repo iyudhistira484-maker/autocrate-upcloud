@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import alert_block, mono_value %}
+{% block title %}Membuat VPS{% endblock %}
+
+{% block crumbs %}
+<a href="/">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">Membuat VPS</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Membuat VPS</h1>
+    <p class="lede">
+      <span class="mono">{{ job.spec.hostname }}</span> · {{ job.spec.zone }}{% if job.zone_label %} ({{ job.zone_label }}){% endif %} · <span class="mono">{{ job.spec.plan }}</span>
+      {% if job.monthly_total is not none %} · estimasi {{ job.monthly_total | currency(job.currency) }}/bln{% endif %}
+    </p>
+  </div>
+</div>
+
+{% if password %}
+  {{ alert_block("warning", "Password sementara VPS", "Catat sekarang — password ini hanya ditampilkan sekali dan tidak disimpan di mana pun. Login: " ~ job.spec.hostname) }}
+  <div class="section">
+    <div class="row-between">
+      <span class="mono-value"><span class="value">{{ password }}</span></span>
+      <button type="button" class="btn btn-secondary" data-copy="{{ password }}">Salin password</button>
+    </div>
+    <p class="hint">Muat ulang halaman ini setelah dicatat; password tidak akan muncul lagi.</p>
+  </div>
+{% endif %}
+
+<div data-progress-key="{{ job.key }}" data-progress-url="/servers/jobs/{{ job.key }}/status">
+  {% include "partials/job_status.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import alert_block, dry_run_badge, mono_value %}
+{% set states = job.steps | map(attribute='state') | list %}
+{% set done_count = states | select('equalto', 'selesai') | list | length %}
+{% set percent = ((done_count / (states | length)) * 100) | round(0, 'floor') | int if states else 0 %}
+<section class="progress-panel" data-job-state="{{ job.state }}" aria-live="polite">
+  <div class="row-between">
+    <h2 class="small" style="font-size:var(--text-md);font-weight:600">
+      {% if job.state == 'pending' %}Menyiapkan proses
+      {% elif job.state == 'running' %}Pembuatan VPS berjalan
+      {% elif job.state == 'done' %}Pembuatan selesai
+      {% else %}Pembuatan berhenti{% endif %}
+    </h2>
+    {% if job.dry_run %}{{ dry_run_badge() }}{% endif %}
+  </div>
+
+  <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ 100 if job.state == 'done' else percent }}" aria-label="Kemajuan pembuatan">
+    <span style="width: {{ 100 if job.state == 'done' else percent }}%"></span>
+  </div>
+
+  <ol class="steps">
+    {% for step in job.steps %}
+    <li class="step" data-state="{{ step.state }}">
+      <span class="marker" aria-hidden="true">
+        {% if step.state == 'selesai' %}{{ icon('check', 10) }}{% elif step.state == 'gagal' %}{{ icon('alert', 10) }}{% endif %}
+      </span>
+      <span class="step-text">
+        <strong>{{ step.label }}</strong>
+        {% if step.detail %}<small>{{ step.detail }}</small>{% endif %}
+      </span>
+      <span class="step-state">
+        {% if step.state == 'berjalan' %}{{ step.elapsed | round(0, 'floor') | int }}s{% else %}{{ step.state }}{% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% if job.state in ('done', 'failed', 'cancelled') %}
+  <div class="stack">
+    {% if job.state == 'done' %}
+      {{ alert_block("success", job.message, "Status sudah started. Simpan data login di bawah.") }}
+      {% if job.server and job.server.primary_ip %}
+      <dl class="dl">
+        <div><dt>IP publik</dt><dd>{{ mono_value(job.server.primary_ip, "Salin IP") }}</dd></div>
+        <div><dt>Login</dt><dd><span class="ssh-command">ssh {{ job.login_user }}@{{ job.server.primary_ip }}</span></dd></div>
+      </dl>
+      {% else %}
+      <p class="muted">IP publik belum dilaporkan UpCloud. Buka detail VPS untuk memeriksa.</p>
+      {% endif %}
+    {% else %}
+      {{ alert_block("danger", job.message, job.detail) }}
+    {% endif %}
+    <div class="row">
+      {% if job.uuid %}
+        <a class="btn btn-primary" href="/servers/{{ job.uuid }}">Buka detail VPS</a>
+      {% endif %}
+      <a class="btn btn-secondary" href="/">Kembali ke daftar</a>
+    </div>
+  </div>
+  {% else %}
+  <p class="progress-foot">
+    Halaman ini memperbarui status otomatis setiap detik. Jangan tutup tab bila ingin melihat hasil akhir — proses tetap berjalan di server.
+  </p>
+  {% endif %}
+</section>

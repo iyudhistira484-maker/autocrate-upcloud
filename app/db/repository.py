@@ -31,6 +31,12 @@ LOG_ACTIONS = (
     "stop_server",
     "restart_server",
     "delete_server",
+    "destroy_server",
+    "create_preset",
+    "update_preset",
+    "delete_preset",
+    "update_settings",
+    "refresh_cache",
     "login",
     "logout",
     "login_failed",
@@ -49,6 +55,7 @@ LOG_STATUSES = ("ok", "failed", "denied", "pending")
 @dataclass(frozen=True)
 class LogFilter:
     actor_kind: str | None = None
+    actor_id: str | None = None
     action: str | None = None
     status: str | None = None
     search: str | None = None
@@ -98,6 +105,8 @@ def list_logs(
     conditions = []
     if filters.actor_kind:
         conditions.append(ActivityLog.actor_kind == filters.actor_kind)
+    if filters.actor_id:
+        conditions.append(ActivityLog.actor_id == filters.actor_id)
     if filters.action:
         conditions.append(ActivityLog.action == filters.action)
     if filters.status:

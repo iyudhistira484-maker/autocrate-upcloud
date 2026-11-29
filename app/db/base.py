@@ -8,6 +8,8 @@ SQLite dipakai dengan pragma yang aman untuk aplikasi kecil:
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -56,5 +58,28 @@ def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
 
 
+def sqlite_file_path(url: str) -> Path | None:
+    """Path berkas SQLite dari URL, atau None untuk in-memory / non-SQLite."""
+    prefix = "sqlite+pysqlite:///"
+    if not url.startswith(prefix):
+        return None
+    raw = url[len(prefix) :]
+    if not raw or raw == ":memory:" or raw.startswith("file:"):
+        return None
+    # URL absolut menulis empat garis miring: sqlite+pysqlite:////data/app.db,
+    # sehingga `raw` sudah diawali "/" dan Path menanganinya sebagai absolut.
+    return Path(raw)
+
+
+def ensure_sqlite_directory(url: str) -> None:
+    """Buat folder induk berkas SQLite bila belum ada (mis. `/data` belum dibuat)."""
+    path = sqlite_file_path(url)
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
 def engine_from_settings(settings: Settings) -> Engine:
-    return create_db_engine(str(settings.database_url), echo=settings.sql_echo)
+    url = str(settings.database_url)
+    ensure_sqlite_directory(url)
+    return create_db_engine(url, echo=settings.sql_echo)

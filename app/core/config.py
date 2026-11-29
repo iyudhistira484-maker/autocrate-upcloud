@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     login_rate_limit_attempts: int = Field(default=5, ge=1, le=100)
     login_rate_limit_window_seconds: int = Field(default=300, ge=30, le=86_400)
+    # Host header yang diizinkan. Wajib eksplisit di produksi agar Host header
+    # injection tidak bisa membuat URL absolut palsu.
+    allowed_hosts: str = "localhost,127.0.0.1,testserver"
+    log_page_size: int = Field(default=20, ge=5, le=200)
+    trusted_proxy_headers: bool = False
 
     # --- Database -----------------------------------------------------------
     database_url: str = "sqlite+pysqlite:////data/autocrate.db"
@@ -159,6 +164,10 @@ class Settings(BaseSettings):
             for line in self.default_ssh_public_key.splitlines()
             if line.strip() and not line.strip().startswith("#")
         )
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        return [host.strip() for host in self.allowed_hosts.split(",") if host.strip()]
 
     @property
     def is_https(self) -> bool:

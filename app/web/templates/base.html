@@ -1,0 +1,78 @@
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import dry_run_badge %}
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Dashboard{% endblock %} · autocrate-upcloud</title>
+  <script>
+    // Setel tema sebelum render agar tidak ada kedipan.
+    (function () {
+      try {
+        var stored = localStorage.getItem('theme');
+        var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) { /* localStorage bisa diblokir; pakai default terang */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip-link" href="#main-content">Lewati ke konten</a>
+<div class="shell">
+  <aside class="sidebar" aria-label="Navigasi utama">
+    <a class="brand" href="/">autocrate<small>upcloud</small></a>
+    <nav class="nav">
+      <a href="/" {% if active_nav == 'servers' %}aria-current="page"{% endif %}>{{ icon('server') }}<span>Server</span></a>
+      <a href="/presets" {% if active_nav == 'presets' %}aria-current="page"{% endif %}>{{ icon('template') }}<span>Preset</span></a>
+      <a href="/logs" {% if active_nav == 'logs' %}aria-current="page"{% endif %}>{{ icon('log') }}<span>Log</span></a>
+      <a href="/settings" {% if active_nav == 'settings' %}aria-current="page"{% endif %}>{{ icon('settings') }}<span>Pengaturan</span></a>
+    </nav>
+    <div class="sidebar-foot">
+      {% if dry_run %}{{ dry_run_badge() }}{% endif %}
+      <span>Estimasi biaya dari /price UpCloud.</span>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        {% block crumbs %}<span aria-current="page">{{ self.title() }}</span>{% endblock %}
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-icon theme-toggle" data-theme-toggle aria-label="Ganti tema" title="Ganti tema">
+          {{ icon('moon', 16, 'icon icon-moon') }}{{ icon('sun', 16, 'icon icon-sun') }}
+        </button>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-quiet">Keluar</button>
+        </form>
+      </div>
+    </header>
+
+    <nav class="mobile-nav" aria-label="Navigasi utama (mobile)">
+      <a href="/" {% if active_nav == 'servers' %}aria-current="page"{% endif %}>Server</a>
+      <a href="/presets" {% if active_nav == 'presets' %}aria-current="page"{% endif %}>Preset</a>
+      <a href="/logs" {% if active_nav == 'logs' %}aria-current="page"{% endif %}>Log</a>
+      <a href="/settings" {% if active_nav == 'settings' %}aria-current="page"{% endif %}>Pengaturan</a>
+    </nav>
+    {% if dry_run %}
+    <div class="mobile-status">{{ dry_run_badge() }}<span>Tidak ada perubahan nyata di UpCloud.</span></div>
+    {% endif %}
+
+    <main class="page" id="main-content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/js/app.js" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

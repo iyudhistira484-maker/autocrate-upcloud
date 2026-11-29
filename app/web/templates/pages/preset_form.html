@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import flash_list, alert_block, field_error %}
+{% block title %}{{ 'Ubah preset' if mode == 'edit' else 'Buat preset' }}{% endblock %}
+
+{% block crumbs %}
+<a href="/presets">Preset</a> <span aria-hidden="true">/</span>
+<span aria-current="page">{{ 'Ubah' if mode == 'edit' else 'Buat' }}</span>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ 'Ubah preset' if mode == 'edit' else 'Buat preset' }}</h1>
+    <p class="lede">Preset hanya mengisi form lebih cepat. VPS tetap dibuat lewat halaman Buat VPS dengan konfirmasi.</p>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+{% if load_error %}{{ alert_block("danger", "Data referensi tidak bisa dimuat", load_error, "/settings", "Periksa Pengaturan") }}{% endif %}
+{% if errors %}{{ alert_block("danger", "Ada isian yang perlu diperbaiki", errors.values() | list | first) }}{% endif %}
+
+<form method="post" action="{{ '/presets/' ~ preset_id if mode == 'edit' else '/presets' }}" class="form-grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="form-main">
+    <section class="section" aria-labelledby="preset-dasar">
+      <h2 id="preset-dasar">Detail preset</h2>
+      <div class="field">
+        <label for="name">Nama preset</label>
+        <input class="input" id="name" name="name" value="{{ form.get('name', '') }}" placeholder="Server kecil Jakarta" maxlength="60" required {% if errors.get('name') %}aria-invalid="true" aria-describedby="name-error"{% endif %}>
+        <p class="hint">2–60 karakter. Nama harus unik.</p>
+        {{ field_error(errors.get('name', ''), 'name') }}
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="zone">Zone</label>
+          <select class="select" id="zone" name="zone" required {% if errors.get('zone') %}aria-invalid="true"{% endif %}>
+            {% for zone in zones %}
+            <option value="{{ zone.id }}" {% if form.get('zone') == zone.id %}selected{% endif %}>{{ zone.id }} — {{ zone.description }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(errors.get('zone', ''), 'zone') }}
+        </div>
+        <div class="field">
+          <label for="plan">Plan</label>
+          <select class="select mono" id="plan" name="plan" required {% if errors.get('plan') %}aria-invalid="true"{% endif %}>
+            {% for plan in plans %}
+            <option value="{{ plan.name }}" {% if form.get('plan') == plan.name %}selected{% endif %}>{{ plan.name }} · {{ plan.core_number }} vCPU · {{ plan.memory_mb | memory }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(errors.get('plan', ''), 'plan') }}
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="template_uuid">Sistem operasi</label>
+          <select class="select" id="template_uuid" name="template_uuid" required {% if errors.get('template_uuid') %}aria-invalid="true"{% endif %}>
+            {% for template in templates %}
+            <option value="{{ template.uuid }}" {% if form.get('template_uuid') == template.uuid %}selected{% endif %}>{{ template.title }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(errors.get('template_uuid', ''), 'template_uuid') }}
+        </div>
+        <div class="field">
+          <label for="storage_size_gb">Storage (GB)</label>
+          <input class="input num" id="storage_size_gb" name="storage_size_gb" type="number" min="10" step="1" value="{{ form.get('storage_size_gb', '25') }}" required {% if errors.get('storage_size_gb') %}aria-invalid="true"{% endif %}>
+          {{ field_error(errors.get('storage_size_gb', ''), 'storage_size_gb') }}
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="notes">Catatan (opsional)</label>
+        <textarea class="textarea" id="notes" name="notes" rows="3" maxlength="280" style="font-family:var(--font-sans)">{{ form.get('notes', '') }}</textarea>
+        <p class="hint">Maksimal 280 karakter. Terlihat di daftar preset.</p>
+        {{ field_error(errors.get('notes', ''), 'notes') }}
+      </div>
+    </section>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary" data-submit-btn>{{ 'Simpan perubahan' if mode == 'edit' else 'Simpan preset' }}</button>
+      <a class="btn btn-quiet" href="/presets">Batal</a>
+    </div>
+  </div>
+
+  <aside aria-label="Estimasi biaya preset">
+    {% include "partials/cost_summary.html" %}
+  </aside>
+</form>
+{% endblock %}

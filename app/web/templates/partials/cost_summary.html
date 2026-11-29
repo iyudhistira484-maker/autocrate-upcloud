@@ -1,0 +1,45 @@
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import dry_run_badge %}
+<div class="cost" aria-live="polite" aria-busy="false">
+  <h2>Ringkasan biaya</h2>
+  {% if estimate %}
+    {% if estimate.available %}
+      <div class="cost-lines">
+        {% for line in estimate.lines %}
+        <div class="cost-line">
+          <span>{{ line.label }}{% if line.note %} <span class="small muted">({{ line.note }})</span>{% endif %}</span>
+          <span class="value">{{ line.amount_monthly | currency(estimate.currency) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="cost-total">
+        <span>Total/bulan</span>
+        <span class="value">{{ estimate.monthly_total | currency(estimate.currency) }}</span>
+      </div>
+      <p class="cost-note">Estimasi dari <code>/price</code> UpCloud, bukan tagihan final. Storage tetap ditagih saat server berhenti.</p>
+    {% else %}
+      <div class="cost-lines">
+        {% for line in estimate.lines %}
+        <div class="cost-line">
+          <span>{{ line.label }}</span>
+          <span class="value">{{ line.amount_monthly | currency(estimate.currency) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="cost-total">
+        <span>Total/bulan</span>
+        <span class="value">—</span>
+      </div>
+      <p class="cost-note">Biaya belum bisa dihitung: {{ estimate_error or estimate.unavailable_reason or 'data harga tidak tersedia.' }}</p>
+    {% endif %}
+  {% else %}
+    <p class="cost-loading">
+      {% if estimate_error %}{{ estimate_error }}{% else %}Pilih zone, plan, dan storage untuk melihat estimasi.{% endif %}
+    </p>
+    <div class="cost-total"><span>Total/bulan</span><span class="value">—</span></div>
+    <p class="cost-note">Estimasi dari <code>/price</code> UpCloud, bukan tagihan final.</p>
+  {% endif %}
+  {% if dry_run %}
+    <div class="row">{{ dry_run_badge() }}<span class="small muted">Tidak ada server nyata yang dibuat.</span></div>
+  {% endif %}
+</div>

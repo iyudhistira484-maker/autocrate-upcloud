@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import flash_list, empty_state, result_badge, pagination %}
+{% from "macros/icons.html" import icon %}
+{% block title %}Log aktivitas{% endblock %}
+
+{% block crumbs %}<span aria-current="page">Log</span>{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Log aktivitas</h1>
+    <p class="lede">Semua aksi dari bot dan dashboard. Log hanya ditambah; tidak ada yang bisa diubah atau dihapus di sini.</p>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+
+<section class="panel" aria-labelledby="log-heading">
+  <h2 class="visually-hidden" id="log-heading">Daftar log</h2>
+  <div class="panel-head">
+    <form method="get" action="/logs" class="toolbar" role="search">
+      <label class="search">
+        <span class="visually-hidden">Cari log</span>
+        {{ icon('search', 16) }}
+        <input class="input" type="search" name="q" value="{{ q }}" placeholder="Cari hostname, UUID, atau pesan" autocomplete="off">
+      </label>
+      <label class="visually-hidden" for="log-action">Aksi</label>
+      <select class="select" id="log-action" name="action" data-auto-submit>
+        <option value="">Semua aksi</option>
+        {% for value, label in actions %}
+        <option value="{{ value }}" {% if action_filter == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <label class="visually-hidden" for="log-status">Hasil</label>
+      <select class="select" id="log-status" name="status" data-auto-submit>
+        <option value="">Semua hasil</option>
+        <option value="ok" {% if status_filter == 'ok' %}selected{% endif %}>Berhasil</option>
+        <option value="failed" {% if status_filter == 'failed' %}selected{% endif %}>Gagal</option>
+      </select>
+      <label class="visually-hidden" for="log-actor">Aktor</label>
+      <select class="select" id="log-actor" name="actor" data-auto-submit>
+        <option value="">Semua aktor</option>
+        <option value="web" {% if actor_filter == 'web' %}selected{% endif %}>Web</option>
+        <option value="telegram" {% if actor_filter == 'telegram' %}selected{% endif %}>Telegram</option>
+        <option value="system" {% if actor_filter == 'system' %}selected{% endif %}>Sistem</option>
+      </select>
+      <label class="visually-hidden" for="log-days">Periode</label>
+      <select class="select" id="log-days" name="days" data-auto-submit>
+        <option value="">Semua waktu</option>
+        {% for value, label in periods %}
+        <option value="{{ value }}" {% if days == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-secondary">Terapkan</button>
+      {% if filters_active %}<a class="reset" href="/logs">Reset filter</a>{% endif %}
+    </form>
+  </div>
+
+  {% if rows %}
+  <div class="log-list">
+    {% for row in rows %}
+    <article class="log-row">
+      <span class="log-time">{{ row.created_at | dt(settings.display_timezone) }}</span>
+      <span class="log-actor">{{ row.actor_kind }}:{{ row.actor_id }}</span>
+      <span class="log-action">{{ action_label(row.action) }}</span>
+      <span class="log-target">
+        <span class="label">{{ row.target_label or '—' }}</span>
+        {% if row.target_id %}<span class="meta">{{ row.target_id | uuid_short }}</span>{% endif %}
+        {% if row.message %}<span class="log-message">{{ row.message }}</span>{% endif %}
+        {% if row.dry_run %}<span class="log-message">DRY_RUN: tidak ada perubahan nyata.</span>{% endif %}
+      </span>
+      {{ result_badge(row.status) }}
+    </article>
+    {% endfor %}
+  </div>
+  {{ pagination(page, total_pages, total, first_index, last_index, base_url) }}
+  {% elif filters_active %}
+    {{ empty_state("Tidak ada log cocok filter ini", "Longgarkan filter atau ubah kata kunci pencarian.", "/logs", "Reset filter") }}
+  {% else %}
+    {{ empty_state("Belum ada aktivitas", "Setiap aksi buat, dayakan, dan hapus VPS akan tercatat di sini, termasuk dari bot Telegram.") }}
+  {% endif %}
+</section>
+{% endblock %}

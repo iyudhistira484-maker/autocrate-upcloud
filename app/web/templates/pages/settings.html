@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import flash_list, alert_block, field_error, dry_run_badge %}
+{% block title %}Pengaturan{% endblock %}
+
+{% block crumbs %}<span aria-current="page">Pengaturan</span>{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Pengaturan</h1>
+    <p class="lede">Status akun UpCloud, batas lokal, preferensi form, dan cache data referensi. Nilai rahasia hanya dibaca dari <span class="mono">.env</span>.</p>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+{% if load_error %}{{ alert_block("danger", "Data referensi tidak bisa dimuat", load_error) }}{% endif %}
+
+<div class="stack-lg">
+  <section class="section" aria-labelledby="akun">
+    <h2 id="akun">Akun UpCloud</h2>
+    {% if account_error %}
+      {{ alert_block("danger", "Akun tidak bisa dibaca", (account_error ~ " " ~ account_detail).strip(), "/settings/cache/refresh", "Muat ulang cache") }}
+    {% elif account %}
+      <dl class="dl">
+        <div><dt>Username</dt><dd><span class="mono">{{ account.username }}</span></dd></div>
+        <div><dt>Saldo kredit</dt><dd class="num">{{ account.total_credits | currency(config.currency) }}{% if account.total_credits < config.min_credits %} <span class="badge" data-kind="warning"><span class="dot" aria-hidden="true"></span>Di bawah minimum {{ config.min_credits | currency(config.currency) }}</span>{% endif %}</dd></div>
+        <div><dt>Batas resource</dt><dd class="num">{% if limit_parts %}{{ limit_parts | join(' / ') }}{% else %}tidak dilaporkan API{% endif %}</dd></div>
+        <div><dt>Mode trial</dt><dd>{{ 'Ya' if account.trial_mode else 'Tidak' }}</dd></div>
+        <div><dt>Token API</dt><dd>{{ 'Terisi di .env (tidak pernah ditampilkan)' if settings.has_upcloud_token else 'Kosong — isi UPCLOUD_API_TOKEN di .env' }}</dd></div>
+      </dl>
+    {% else %}
+      <p class="muted">Data akun tidak tersedia.</p>
+    {% endif %}
+  </section>
+
+  <section class="section" aria-labelledby="batas">
+    <h2 id="batas">Batas &amp; mode</h2>
+    <dl class="dl">
+      <div><dt>MAX_SERVERS</dt><dd class="num">{{ config.max_servers }} VPS</dd></div>
+      <div><dt>MIN_CREDITS_REQUIRED</dt><dd class="num">{{ config.min_credits | currency(config.currency) }}</dd></div>
+      <div><dt>MAX_MONTHLY_COST</dt><dd class="num">{{ (config.max_monthly_cost | currency(config.currency)) if config.max_monthly_cost > 0 else 'tanpa batas' }}</dd></div>
+      <div><dt>Mode DRY_RUN</dt><dd>{% if config.dry_run %}{{ dry_run_badge() }} <span class="muted small">Tidak ada perubahan nyata di UpCloud.</span>{% else %}<span class="badge" data-kind="warning"><span class="dot" aria-hidden="true"></span>Aktif — aksi menyentuh server nyata</span>{% endif %}</dd></div>
+      <div><dt>Zona waktu</dt><dd><span class="mono">{{ config.timezone }}</span></dd></div>
+      <div><dt>Timeout status</dt><dd class="num">{{ config.state_timeout }} detik</dd></div>
+      <div><dt>Sesi login</dt><dd class="num">{{ (config.session_max_age // 3600) }} jam</dd></div>
+      <div><dt>PUBLIC_BASE_URL</dt><dd><span class="mono">{{ config.public_base_url }}</span></dd></div>
+      <div><dt>SSH key default</dt><dd>{{ 'Terisi di .env' if has_default_key else 'Kosong — pengguna harus mengirim key sendiri' }}</dd></div>
+    </dl>
+    <p class="hint">Ubah nilai ini di <span class="mono">.env</span> lalu jalankan ulang aplikasi. Halaman ini tidak menyimpan rahasia.</p>
+  </section>
+
+  <section class="section" aria-labelledby="preferensi">
+    <h2 id="preferensi">Preferensi form buat VPS</h2>
+    <form method="post" action="/settings" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="prefs">
+        <div class="field">
+          <label for="pref-zone">Zone</label>
+          <select class="select" id="pref-zone" name="zone">
+            <option value="">Tanpa preferensi</option>
+            {% for zone in zones %}
+            <option value="{{ zone.id }}" {% if saved.get('default_zone') == zone.id %}selected{% endif %}>{{ zone.id }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="pref-plan">Plan</label>
+          <select class="select mono" id="pref-plan" name="plan">
+            <option value="">Tanpa preferensi</option>
+            {% for plan in plans %}
+            <option value="{{ plan.name }}" {% if saved.get('default_plan') == plan.name %}selected{% endif %}>{{ plan.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="pref-template">Sistem operasi</label>
+          <select class="select" id="pref-template" name="template_uuid">
+            <option value="">Tanpa preferensi</option>
+            {% for template in templates %}
+            <option value="{{ template.uuid }}" {% if saved.get('default_template_uuid') == template.uuid %}selected{% endif %}>{{ template.title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="pref-storage">Storage (GB)</label>
+          <input class="input num" id="pref-storage" name="storage_size_gb" type="number" min="10" max="2048" value="{{ saved.get('default_storage_size_gb', '') }}">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" data-submit-btn>Simpan preferensi</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="section" aria-labelledby="cache">
+    <h2 id="cache">Cache data referensi</h2>
+    <p class="hint">Zone, plan, template, harga, dan akun di-cache {{ (cache_ttl // 60) }} menit agar dashboard tidak menghantam API. Setelah kedaluwarsa, data diambil ulang otomatis.</p>
+    {% if cache %}
+    <table class="mini-table">
+      <thead><tr><th scope="col">Data</th><th scope="col" class="align-right">Umur</th></tr></thead>
+      <tbody>
+        {% for key, age in cache.items() %}
+        <tr><td class="mono small">{{ key }}</td><td class="align-right num">{{ age | round(0, 'floor') | int }}s</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Cache masih kosong — data akan diambil saat halaman pertama dibuka.</p>
+    {% endif %}
+    <form method="post" action="/settings/cache/refresh" class="form-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-secondary" data-submit-btn data-progress-label="Memuat ulang…">Muat ulang dari UpCloud</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

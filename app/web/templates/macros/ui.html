@@ -1,0 +1,118 @@
+{# Komponen bersama. Semua halaman memakai makro ini agar konsisten. #}
+{% from "macros/icons.html" import icon %}
+
+{% macro alert_block(level, title, text="", action_url="", action_label="") -%}
+<div class="alert" data-level="{{ level }}" role="{{ 'alert' if level in ('danger', 'warning') else 'status' }}">
+  {{ icon('alert' if level in ('danger', 'warning') else 'info', 16) }}
+  <div class="alert-body">
+    <span class="alert-title">{{ title }}</span>
+    {% if text %}<span class="alert-text">{{ text }}</span>{% endif %}
+    {% if action_url and action_label %}<span><a href="{{ action_url }}">{{ action_label }}</a></span>{% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro field_error(message, field_id="") -%}
+{% if message %}
+<p class="error-text" {% if field_id %}id="{{ field_id }}-error"{% endif %}>{{ icon('alert', 14) }}<span>{{ message }}</span></p>
+{% endif %}
+{%- endmacro %}
+
+{% macro copy_button(value, label="Salin") -%}
+<button type="button" class="copy-btn" data-copy="{{ value }}" aria-label="{{ label }}: {{ value }}" title="{{ label }}">
+  {{ icon('copy', 14) }}
+</button>
+{%- endmacro %}
+
+{% macro mono_value(value, label="Salin") -%}
+<span class="mono-value"><span class="value">{{ value }}</span>{{ copy_button(value, label) }}</span>
+{%- endmacro %}
+
+{% macro status_badge(state, label) -%}
+<span class="badge" data-status="{{ state }}"><span class="dot" aria-hidden="true"></span>{{ label }}</span>
+{%- endmacro %}
+
+{% macro result_badge(status) -%}
+{% if status == 'ok' %}
+<span class="badge" data-kind="success"><span class="dot" aria-hidden="true"></span>Berhasil</span>
+{% elif status == 'partial' %}
+<span class="badge" data-kind="warning"><span class="dot" aria-hidden="true"></span>Sebagian</span>
+{% else %}
+<span class="badge" data-kind="danger"><span class="dot" aria-hidden="true"></span>Gagal</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro dry_run_badge() -%}
+<span class="badge" data-kind="dry-run">DRY_RUN</span>
+{%- endmacro %}
+
+{% macro sortable_th(label, key, sort_key, sort_dir, base_url) -%}
+{% set is_active = sort_key == key %}
+{% set next_dir = 'desc' if (is_active and sort_dir == 'asc') else 'asc' %}
+<th scope="col" {% if is_active %}aria-sort="{{ 'ascending' if sort_dir == 'asc' else 'descending' }}"{% else %}aria-sort="none"{% endif %}{% if key == 'cost' %} class="align-right"{% endif %}>
+  <a href="{{ base_url }}sort={{ key }}&amp;dir={{ next_dir }}">
+    {{ label }}
+    {% if is_active %}{{ icon('arrow-up' if sort_dir == 'asc' else 'arrow-down', 12, 'sort-icon') }}{% else %}{{ icon('sort', 12, 'sort-icon') }}{% endif %}
+  </a>
+</th>
+{%- endmacro %}
+
+{% macro pagination(page, total_pages, total, first_index, last_index, base_url) -%}
+<div class="pagination">
+  <span class="page-state">{{ first_index }}–{{ last_index }} dari {{ total }}</span>
+  <div class="controls">
+    {% if page > 1 %}
+      <a class="btn btn-secondary btn-sm" href="{{ base_url }}page={{ page - 1 }}">{{ icon('chevron-left', 14) }} Sebelumnya</a>
+    {% else %}
+      <button type="button" class="btn btn-secondary btn-sm" disabled>{{ icon('chevron-left', 14) }} Sebelumnya</button>
+    {% endif %}
+    <span class="page-state">Halaman {{ page }}/{{ total_pages }}</span>
+    {% if page < total_pages %}
+      <a class="btn btn-secondary btn-sm" href="{{ base_url }}page={{ page + 1 }}">Berikutnya {{ icon('chevron-right', 14) }}</a>
+    {% else %}
+      <button type="button" class="btn btn-secondary btn-sm" disabled>Berikutnya {{ icon('chevron-right', 14) }}</button>
+    {% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro empty_state(title, text, action_url="", action_label="") -%}
+<div class="empty">
+  <h2>{{ title }}</h2>
+  <p>{{ text }}</p>
+  {% if action_url and action_label %}<a class="btn btn-primary" href="{{ action_url }}">{{ action_label }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro flash_list(items) -%}
+{% if items %}
+<div class="stack" aria-live="polite">
+  {% for item in items %}
+    {{ alert_block(item.level, item.message) }}
+  {% endfor %}
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro confirm_dialog(dialog_id, title, body, confirm_label, cancel_label="Batal", form_action="", extra_fields="", danger=True, requires_text="") -%}
+<dialog class="dialog" id="{{ dialog_id }}" aria-labelledby="{{ dialog_id }}-title">
+  <form method="post" action="{{ form_action }}" data-confirm-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ extra_fields | safe }}
+    <div class="dialog-body">
+      <h2 id="{{ dialog_id }}-title">{{ title }}</h2>
+      <p>{{ body }}</p>
+      {% if requires_text %}
+      <div class="field">
+        <label for="{{ dialog_id }}-confirm">Ketik <code>{{ requires_text }}</code> untuk melanjutkan</label>
+        <input class="input mono" id="{{ dialog_id }}-confirm" name="confirm_hostname" autocomplete="off" spellcheck="false" required data-confirm-text="{{ requires_text }}">
+      </div>
+      {% endif %}
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" data-dialog-close>Batal</button>
+      <button type="submit" class="btn {{ 'btn-danger' if danger else 'btn-primary' }}" data-submit-btn {% if requires_text %}disabled{% endif %}>{{ confirm_label }}</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}

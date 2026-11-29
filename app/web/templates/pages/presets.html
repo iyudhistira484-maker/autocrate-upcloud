@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import flash_list, empty_state, confirm_dialog %}
+{% block title %}Preset{% endblock %}
+
+{% block crumbs %}<span aria-current="page">Preset</span>{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Preset</h1>
+    <p class="lede">Template pembuatan cepat: zone, plan, OS, dan storage tersimpan. Konfirmasi tetap diminta setiap kali dipakai.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="/presets/new">Buat preset</a>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+
+<section class="panel" aria-labelledby="preset-heading">
+  <h2 class="visually-hidden" id="preset-heading">Daftar preset</h2>
+  {% if presets %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th scope="col">Nama</th>
+          <th scope="col">Zone</th>
+          <th scope="col">Plan</th>
+          <th scope="col">Sistem operasi</th>
+          <th scope="col" class="align-right">Storage</th>
+          <th scope="col" class="align-right">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for preset in presets %}
+        <tr>
+          <td class="cell-name-cell">
+            <div class="cell-name">
+              <span class="host">{{ preset.name }}</span>
+              {% if preset.notes %}<span class="sub">{{ preset.notes }}</span>{% endif %}
+            </div>
+          </td>
+          <td data-label="Zone"><span class="mono small">{{ preset.zone }}</span></td>
+          <td data-label="Plan"><span class="mono small">{{ preset.plan }}</span></td>
+          <td data-label="Sistem operasi">{{ preset.template_title }}</td>
+          <td data-label="Storage" class="align-right num">{{ preset.storage_size_gb }} GB</td>
+          <td data-label="Aksi" class="align-right cell-actions-cell">
+            <div class="cell-actions">
+              <form method="post" action="/presets/{{ preset.id }}/use">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-primary btn-sm">Pakai</button>
+              </form>
+              <a class="btn btn-secondary btn-sm" href="/presets/{{ preset.id }}/edit">Ubah</a>
+              <button type="button" class="btn btn-quiet btn-sm" data-dialog-open="delete-preset-{{ preset.id }}">Hapus</button>
+            </div>
+            {{ confirm_dialog(
+              "delete-preset-" ~ preset.id,
+              "Hapus preset " ~ preset.name ~ "?",
+              "Preset ini dihapus dari daftar. VPS yang sudah dibuat tidak terpengaruh.",
+              "Hapus preset",
+              form_action="/presets/" ~ preset.id ~ "/delete",
+              danger=False
+            ) }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty_state("Belum ada preset", "Preset menyimpan kombinasi zone, plan, OS, dan storage agar pembuatan berulang lebih cepat.", "/presets/new", "Buat preset") }}
+  {% endif %}
+</section>
+{% endblock %}

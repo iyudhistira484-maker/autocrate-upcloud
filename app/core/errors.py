@@ -27,6 +27,13 @@ class AppError(Exception):
         return data
 
 
+class ForbiddenError(AppError):
+    """Akses/CSRF ditolak: 403, bukan 400."""
+
+    code = "FORBIDDEN"
+    http_status = 403
+
+
 class ValidationError(AppError):
     code = "VALIDATION_ERROR"
     http_status = 422
@@ -39,6 +46,13 @@ class ValidationError(AppError):
 # ---------------------------------------------------------------------------
 # UpCloud
 # ---------------------------------------------------------------------------
+class DryRunBlockedError(AppError):
+    """Aksi tidak dijalankan karena DRY_RUN (bukan kegagalan UpCloud)."""
+
+    code = "DRY_RUN_BLOCKED"
+    http_status = 409
+
+
 class UpCloudError(AppError):
     code = "UPCLOUD_ERROR"
     http_status = 502

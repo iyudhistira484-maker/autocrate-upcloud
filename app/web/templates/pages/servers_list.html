@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import flash_list, alert_block, status_badge, sortable_th, pagination, empty_state %}
+{% block title %}Server{% endblock %}
+
+{% block crumbs %}
+<a href="/">Server</a>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Server</h1>
+    <p class="lede">
+      {% if has_servers %}
+        {{ active_count }} dari {{ max_servers }} batas VPS terpakai{% if monthly_total is not none %} · total estimasi {{ monthly_total | currency(currency) }}/bln{% endif %}
+      {% else %}
+        Kelola VPS UpCloud: buat, pantau status, dan hapus beserta storage-nya.
+      {% endif %}
+    </p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="/servers/new">Buat VPS</a>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+{% if error %}
+  {{ alert_block("danger", "Daftar VPS tidak bisa dimuat", (error ~ " " ~ error_detail).strip(), "/", "Coba lagi") }}
+{% endif %}
+
+<section class="panel" aria-labelledby="servers-heading">
+  <h2 class="visually-hidden" id="servers-heading">Daftar VPS</h2>
+  <div class="panel-head">
+    <form method="get" action="/" class="toolbar" role="search">
+      <label class="search">
+        <span class="visually-hidden">Cari VPS</span>
+        {{ icon('search', 16) }}
+        <input class="input" type="search" name="q" value="{{ q }}" placeholder="Cari nama atau IP" autocomplete="off">
+      </label>
+      <label class="visually-hidden" for="filter-status">Filter status</label>
+      <select class="select" id="filter-status" name="status" data-auto-submit>
+        <option value="">Semua status</option>
+        <option value="started" {% if status_filter == 'started' %}selected{% endif %}>Berjalan</option>
+        <option value="stopped" {% if status_filter == 'stopped' %}selected{% endif %}>Berhenti</option>
+        <option value="maintenance" {% if status_filter == 'maintenance' %}selected{% endif %}>Dalam proses</option>
+        <option value="error" {% if status_filter == 'error' %}selected{% endif %}>Error</option>
+      </select>
+      <label class="visually-hidden" for="filter-zone">Filter zone</label>
+      <select class="select" id="filter-zone" name="zone" data-auto-submit>
+        <option value="">Semua zone</option>
+        {% for zone in zones %}
+        <option value="{{ zone }}" {% if zone_filter == zone %}selected{% endif %}>{{ zone }}</option>
+        {% endfor %}
+      </select>
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <input type="hidden" name="dir" value="{{ dir }}">
+      <button type="submit" class="btn btn-secondary">Terapkan</button>
+      {% if filters_active %}<a class="reset" href="/">Reset filter</a>{% endif %}
+    </form>
+  </div>
+
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data">
+      <caption class="visually-hidden">Daftar VPS dengan status, IP, zone, plan, dan estimasi biaya bulanan</caption>
+      <thead>
+        <tr>
+          {{ sortable_th('Nama', 'name', sort, dir, base_url) }}
+          {{ sortable_th('Status', 'state', sort, dir, base_url) }}
+          <th scope="col">IP publik</th>
+          {{ sortable_th('Zone', 'zone', sort, dir, base_url) }}
+          {{ sortable_th('Plan', 'plan', sort, dir, base_url) }}
+          {{ sortable_th('Biaya/bln', 'cost', sort, dir, base_url) }}
+          <th scope="col" class="align-right">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set server = row.server %}
+        <tr>
+          <td class="cell-name-cell">
+            <div class="cell-name">
+              <a class="row-link" href="/servers/{{ server.uuid }}"><span class="host">{{ server.hostname }}</span></a>
+              <span class="sub">{{ server.core_number }} vCPU · {{ server.memory_mb | memory }}</span>
+            </div>
+          </td>
+          <td data-label="Status">
+            <span class="badge" data-status="{{ server.state }}"><span class="dot" aria-hidden="true"></span>{{ server.state | status_label }}</span>
+          </td>
+          <td data-label="IP publik">
+            <span class="muted" title="Daftar VPS dari UpCloud tidak memuat alamat IP">—</span>
+            <div class="small muted">lihat detail</div>
+          </td>
+          <td data-label="Zone"><span class="mono small">{{ server.zone }}</span></td>
+          <td data-label="Plan"><span class="mono small">{{ server.plan }}</span></td>
+          <td data-label="Biaya/bln" class="align-right">
+            {% if row.monthly_cost is not none %}
+              <span class="num">{{ row.monthly_cost | currency(currency) }}</span>
+            {% else %}
+              <span class="muted" title="{{ row.cost_reason }}">—</span>
+            {% endif %}
+          </td>
+          <td data-label="Aksi" class="align-right cell-actions-cell">
+            <div class="cell-actions">
+              <a class="btn btn-secondary btn-sm" href="/servers/{{ server.uuid }}">Detail</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pagination(page, total_pages, total, first_index, last_index, base_url) }}
+  {% elif has_servers %}
+    {{ empty_state("Tidak ada VPS cocok filter ini", "Ubah kata kunci atau reset filter untuk melihat semua VPS.", "/", "Reset filter") }}
+  {% else %}
+    {{ empty_state("Belum ada VPS", "Buat VPS pertama: pilih zone, plan, dan sistem operasi, lalu periksa estimasi biaya sebelum konfirmasi.", "/servers/new", "Buat VPS") }}
+  {% endif %}
+</section>
+{% endblock %}

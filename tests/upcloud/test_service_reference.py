@@ -55,7 +55,8 @@ async def test_prefill_defaults_dari_api(service, fake_client) -> None:
     assert defaults["zone"] == "fi-hel1"
     assert defaults["plan"] == "1xCPU-1GB"
     assert defaults["template_uuid"] == "01000000-0000-4000-9000-000000000001"
-    assert defaults["storage_size_gb"] == "4"
+    # Template hanya 4 GB, tapi UpCloud menolak storage < 10 GB, jadi prefill di-clamp.
+    assert defaults["storage_size_gb"] == "10"
 
 
 # ---------------------------------------------------------------------------
