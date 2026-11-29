@@ -3,7 +3,7 @@
 {% block title %}{{ 'Ubah preset' if mode == 'edit' else 'Buat preset' }}{% endblock %}
 
 {% block crumbs %}
-<a href="/presets">Preset</a> <span aria-hidden="true">/</span>
+<a href="{{ url_for('/presets') }}">Preset</a> <span aria-hidden="true">/</span>
 <span aria-current="page">{{ 'Ubah' if mode == 'edit' else 'Buat' }}</span>
 {% endblock %}
 
@@ -79,7 +79,7 @@
 
     <div class="form-actions">
       <button type="submit" class="btn btn-primary" data-submit-btn>{{ 'Simpan perubahan' if mode == 'edit' else 'Simpan preset' }}</button>
-      <a class="btn btn-quiet" href="/presets">Batal</a>
+      <a class="btn btn-quiet" href="{{ url_for('/presets') }}">Batal</a>
     </div>
   </div>
 

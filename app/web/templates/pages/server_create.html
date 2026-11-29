@@ -4,7 +4,7 @@
 {% block title %}Buat VPS{% endblock %}
 
 {% block crumbs %}
-<a href="/">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">Buat VPS</span>
+<a href="{{ url_for('/') }}">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">Buat VPS</span>
 {% endblock %}
 
 {% block content %}
@@ -23,7 +23,7 @@
   {{ alert_block("danger", "Ada isian yang perlu diperbaiki", errors.summary()) }}
 {% endif %}
 
-<form method="post" action="/servers" class="form-grid" novalidate data-estimate-form>
+<form method="post" action="{{ url_for('/servers') }}" class="form-grid" novalidate data-estimate-form>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="form_id" value="{{ form.get('form_id', '') }}">
   <input type="hidden" name="idempotency_key" value="{{ form.get('idempotency_key', '') }}">
@@ -118,14 +118,46 @@
 
     <div class="form-actions">
       <button type="submit" class="btn btn-primary" data-submit-btn data-progress-label="Mengirim permintaan…">Buat VPS</button>
-      <a class="btn btn-quiet" href="/">Batal</a>
+      <a class="btn btn-quiet" href="{{ url_for('/') }}">Batal</a>
       <span class="spacer"></span>
       <span class="small muted">Konfirmasi diminta setelah ini.</span>
     </div>
   </div>
 
-  <aside aria-label="Ringkasan biaya" data-cost-target aria-busy="false">
-    {% include "partials/cost_summary.html" %}
+  <aside class="form-aside" aria-label="Ringkasan biaya dan kapasitas">
+    <div data-cost-target aria-busy="false">
+      {% include "partials/cost_summary.html" %}
+    </div>
+    {% if capacity %}
+    <section class="section capacity-card" aria-labelledby="sec-kapasitas">
+      <h2 id="sec-kapasitas">Kapasitas akun</h2>
+      {# Saldo kredit sengaja tidak ditampilkan: yang tampil hanya sisa kuota
+         dan berapa VPS lagi yang bisa dibuat dengan spec masing-masing. #}
+      <dl class="kv">
+        <dt>Core terpakai</dt><dd>{{ capacity.cores_used }} / {{ capacity.cores_total }}</dd>
+        <dt>Memori terpakai</dt><dd>{{ (capacity.memory_mb_used / 1024) | round(1) }} / {{ (capacity.memory_mb_total / 1024) | round(1) }} GB</dd>
+        <dt>VPS aktif</dt><dd>{{ capacity.servers_active }} / {{ capacity.servers_allowed }}</dd>
+      </dl>
+      <table class="table table-compact">
+        <caption class="sr-only">Maksimal VPS lagi per spec</caption>
+        <thead><tr><th scope="col">Spec</th><th scope="col">Maksimal lagi</th></tr></thead>
+        <tbody>
+        {% for item in capacity.items[:6] %}
+          <tr data-capacity-plan="{{ item.plan }}">
+            <td>{{ item.plan }}</td>
+            <td>{{ item.max_servers if not item.reason else '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% if capacity.credit_blocked %}
+      <p class="hint">Pembuatan VPS dinonaktifkan sementara karena saldo akun di bawah ambang minimum. Nominal tidak ditampilkan.</p>
+      {% endif %}
+      <p class="hint">Batas ini adalah sisa kuota resource; UpCloud tetap bisa menolak bila kredit tidak cukup.</p>
+    </section>
+    {% elif capacity_error %}
+    <p class="hint">Kapasitas akun tidak bisa dihitung: {{ capacity_error }}</p>
+    {% endif %}
   </aside>
 </form>
 {% endblock %}

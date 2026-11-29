@@ -33,6 +33,7 @@ from app.core.formatting import (
 from app.core.validation import validate_storage_size
 from app.db import repository as repo
 from app.db.session import Database
+from app.upcloud.capacity import compute_capacity
 from app.upcloud.models import ServerDetail, ServerSummary
 from app.upcloud.service import Actor, UpCloudService
 from app.web import pipeline
@@ -227,7 +228,7 @@ async def servers_list(
     dir: str = "asc",
     page: int = 1,
 ) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     settings = get_settings(request)
     if sort not in SORT_KEYS:
         sort = "name"
@@ -301,7 +302,7 @@ async def _create_page_context(
     errors: ServerFormErrors | None = None,
     status_code: int = 200,
 ) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     settings = get_settings(request)
     db = get_db(request)
     context: dict = {
@@ -315,6 +316,8 @@ async def _create_page_context(
         "estimate_error": "",
         "load_error": "",
         "default_ssh_keys": settings.default_ssh_keys,
+        "capacity": None,
+        "capacity_error": "",
     }
     try:
         zones = [zone for zone in await service.list_zones() if zone.public]
@@ -337,6 +340,21 @@ async def _create_page_context(
             selected = next((t for t in templates if t.uuid == form["template_uuid"]), None)
             if selected is not None:
                 form.setdefault("template_title", selected.title)
+        # Kapasitas per akun: berapa VPS lagi yang bisa dibuat. Saldo kredit
+        # tidak pernah ditampilkan; hanya dipakai sebagai ambang tersembunyi.
+        try:
+            account, servers = await asyncio.gather(service.get_account(), service.list_servers())
+            context["capacity"] = compute_capacity(
+                account,
+                servers,
+                plans,
+                storage_used_gb=None,
+                max_servers=settings.max_servers,
+                min_credits_required=settings.min_credits_required,
+            )
+        except AppError as error:
+            context["capacity_error"] = error.message
+
         chosen = next((t for t in templates if t.uuid == form.get("template_uuid")), None)
         minimum = max(chosen.size_gb if chosen else 0, 10)
         form["min_storage_gb"] = str(minimum)
@@ -449,7 +467,7 @@ def _get_preset_row(db: Database, preset_id: int):
 @router.post("/servers/estimate", response_class=HTMLResponse)
 async def server_estimate(request: Request) -> Response:
     """Fragmen ringkasan biaya (dipanggil HTMX saat form berubah)."""
-    service = get_service(request)
+    service = await get_service(request)
     form_data = await request.form()
     form = {key: str(value) for key, value in form_data.items() if isinstance(value, str)}
     estimate, error_text = await _estimate_for_form(service, form)
@@ -468,7 +486,7 @@ async def server_estimate(request: Request) -> Response:
 
 @router.post("/servers", response_class=HTMLResponse)
 async def server_create(request: Request) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     settings = get_settings(request)
     db = get_db(request)
     actor = get_actor(request)
@@ -547,7 +565,7 @@ async def server_create(request: Request) -> Response:
 async def server_job_page(request: Request, key: str) -> Response:
     store: pipeline.WebFlowStore = request.app.state.flows
     actor = get_actor(request)
-    service = get_service(request)
+    service = await get_service(request)
     job = store.owned_by(key, actor)
     if job is None:
         add_flash(request, "Proses pembuatan tidak ditemukan atau sudah kedaluwarsa.", level="warning")
@@ -570,7 +588,7 @@ async def server_job_page(request: Request, key: str) -> Response:
 async def server_job_status(request: Request, key: str) -> Response:
     store: pipeline.WebFlowStore = request.app.state.flows
     actor = get_actor(request)
-    service = get_service(request)
+    service = await get_service(request)
     job = store.owned_by(key, actor)
     if job is None:
         return HTMLResponse(
@@ -606,7 +624,7 @@ async def _login_user(service: UpCloudService, job: pipeline.ServerJob) -> str:
 # ---------------------------------------------------------------------------
 @router.get("/servers/{server_uuid}", response_class=HTMLResponse)
 async def server_detail(request: Request, server_uuid: str) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     settings = get_settings(request)
     db = get_db(request)
     try:
@@ -708,7 +726,7 @@ async def server_power(
     server_uuid: str,
     action: str = Form(...),
 ) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     db = get_db(request)
     actor = get_actor(request)
     if action not in POWER_ACTIONS:
@@ -766,7 +784,7 @@ async def server_delete(
     server_uuid: str,
     confirm_hostname: str = Form(""),
 ) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     db = get_db(request)
     actor = get_actor(request)
     store: pipeline.WebFlowStore = request.app.state.flows

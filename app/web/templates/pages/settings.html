@@ -51,7 +51,7 @@
 
   <section class="section" aria-labelledby="preferensi">
     <h2 id="preferensi">Preferensi form buat VPS</h2>
-    <form method="post" action="/settings" class="stack">
+    <form method="post" action="{{ url_for('/settings') }}" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="prefs">
         <div class="field">
@@ -107,7 +107,7 @@
     {% else %}
     <p class="muted">Cache masih kosong — data akan diambil saat halaman pertama dibuka.</p>
     {% endif %}
-    <form method="post" action="/settings/cache/refresh" class="form-actions">
+    <form method="post" action="{{ url_for('/settings/cache/refresh') }}" class="form-actions">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="btn btn-secondary" data-submit-btn data-progress-label="Memuat ulang…">Muat ulang dari UpCloud</button>
     </form>

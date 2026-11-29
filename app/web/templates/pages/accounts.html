@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% from "macros/ui.html" import flash_list, confirm_dialog %}
+{% block title %}Akun{% endblock %}
+
+{% block crumbs %}<span aria-current="page">Akun</span>{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Akun UpCloud</h1>
+    <p class="lede">Beberapa akun dalam satu instalasi. Token disimpan terenkripsi dan tidak pernah ditampilkan kembali.</p>
+  </div>
+</div>
+
+{{ flash_list(flashes) }}
+
+<section class="panel" aria-labelledby="akun-heading">
+  <h2 id="akun-heading">Akun terdaftar</h2>
+  {% if account_rows %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th scope="col">Nama</th>
+          <th scope="col">Slug</th>
+          <th scope="col">Token</th>
+          <th scope="col">Status</th>
+          <th scope="col">Batas</th>
+          <th scope="col" class="align-right">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in account_rows %}
+        <tr>
+          <td class="cell-name-cell">
+            <div class="cell-name">
+              <span class="host">{{ row.label }}</span>
+              {% if row.is_default %}<span class="badge">bawaan</span>{% endif %}
+            </div>
+            {% if row.username %}<span class="small muted">UpCloud: {{ row.username }}</span>{% endif %}
+          </td>
+          <td><code>{{ row.slug }}</code></td>
+          <td>
+            <code>{{ row.token_hint or '—' }}</code>
+            {% if row.last_check_ok is none %}
+            <span class="small muted">belum diuji</span>
+            {% elif row.last_check_ok %}
+            <span class="small ok-text">terverifikasi</span>
+            {% else %}
+            <span class="small danger-text">gagal: {{ row.last_check_message }}</span>
+            {% endif %}
+          </td>
+          <td>{{ 'aktif' if row.is_active else 'nonaktif' }}{% if row.dry_run %} · DRY_RUN{% endif %}</td>
+          <td class="small">
+            {% if row.max_servers is not none %}maks {{ row.max_servers }} VPS{% else %}mengikuti global{% endif %}
+            {% if row.max_monthly_cost is not none %}<br>biaya ≤ {{ row.max_monthly_cost }}{% endif %}
+          </td>
+          <td class="align-right">
+            <div class="row-actions">
+              <form method="post" action="/accounts/{{ row.id }}/check">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-small btn-quiet">Uji token</button>
+              </form>
+              {% if not row.is_default %}
+              <form method="post" action="/accounts/{{ row.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="label" value="{{ row.label }}">
+                <input type="hidden" name="is_active" value="on">
+                <input type="hidden" name="is_default" value="on">
+                {% if row.max_servers is not none %}<input type="hidden" name="max_servers" value="{{ row.max_servers }}">{% endif %}
+                {% if row.max_monthly_cost is not none %}<input type="hidden" name="max_monthly_cost" value="{{ row.max_monthly_cost }}">{% endif %}
+                {% if row.min_credits_required is not none %}<input type="hidden" name="min_credits_required" value="{{ row.min_credits_required }}">{% endif %}
+                <button type="submit" class="btn btn-small btn-quiet">Jadikan bawaan</button>
+              </form>
+              {% endif %}
+              <form method="post" action="/accounts/{{ row.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="label" value="{{ row.label }}">
+                <input type="hidden" name="is_default" value="{{ 'on' if row.is_default else '' }}">
+                {% if row.max_servers is not none %}<input type="hidden" name="max_servers" value="{{ row.max_servers }}">{% endif %}
+                {% if row.max_monthly_cost is not none %}<input type="hidden" name="max_monthly_cost" value="{{ row.max_monthly_cost }}">{% endif %}
+                {% if row.min_credits_required is not none %}<input type="hidden" name="min_credits_required" value="{{ row.min_credits_required }}">{% endif %}
+                <button type="submit" class="btn btn-small btn-quiet">{{ 'Nonaktifkan' if row.is_active else 'Aktifkan' }}</button>
+              </form>
+              <button type="button" class="btn btn-small btn-quiet danger-text"
+                      data-dialog-open="hapus-akun-{{ row.id }}">Hapus</button>
+              {{ confirm_dialog(
+                   'hapus-akun-' ~ row.id,
+                   'Hapus akun ' ~ row.label ~ '?',
+                   'Token dihapus dari database. VPS yang sudah dibuat tidak terhapus dari UpCloud.',
+                   'Hapus akun',
+                   form_action='/accounts/' ~ row.id ~ '/delete'
+                 ) }}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">Belum ada akun. Tambahkan akun pertama lewat formulir di bawah.</p>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="tambah-akun-heading">
+  <h2 id="tambah-akun-heading">Tambah akun</h2>
+  <p class="hint">Token dibuat di UpCloud Hub → API access. Token hanya dikirim sekali dan langsung dienkripsi; nilai lama tidak bisa dilihat lagi.</p>
+  <form method="post" action="/accounts" class="form-grid" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <div class="field">
+      <label for="acc-label">Nama tampilan</label>
+      <input id="acc-label" name="label" value="{{ form.label or '' }}" maxlength="80" required>
+      <p class="field-hint">Contoh: “Produksi” atau “Lab internal”.</p>
+      {% if errors.label %}<p class="field-error">{{ errors.label }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="acc-slug">Slug URL</label>
+      <input id="acc-slug" name="slug" value="{{ form.slug or '' }}" pattern="[a-z0-9][a-z0-9-]{1,30}" required>
+      <p class="field-hint">Dipakai di alamat: <code>/a/&lt;slug&gt;/</code>.</p>
+      {% if errors.slug %}<p class="field-error">{{ errors.slug }}</p>{% endif %}
+    </div>
+
+    <div class="field field-wide">
+      <label for="acc-token">Token API</label>
+      <input id="acc-token" name="token" type="password" autocomplete="off" spellcheck="false" required>
+      <p class="field-hint">Tidak akan ditampilkan lagi setelah disimpan.</p>
+      {% if errors.token %}<p class="field-error">{{ errors.token }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="acc-max-servers">Maksimal VPS (opsional)</label>
+      <input id="acc-max-servers" name="max_servers" inputmode="numeric" value="{{ form.max_servers or '' }}">
+      <p class="field-hint">Kosongkan untuk mengikuti batas global.</p>
+      {% if errors.max_servers %}<p class="field-error">{{ errors.max_servers }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="acc-max-cost">Batas biaya bulanan (opsional)</label>
+      <input id="acc-max-cost" name="max_monthly_cost" inputmode="decimal" value="{{ form.max_monthly_cost or '' }}">
+      {% if errors.max_monthly_cost %}<p class="field-error">{{ errors.max_monthly_cost }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="acc-min-credits">Ambang minimum saldo (opsional)</label>
+      <input id="acc-min-credits" name="min_credits_required" inputmode="decimal" value="{{ form.min_credits_required or '' }}">
+      <p class="field-hint">Hanya dipakai sebagai syarat; nominal saldo tidak ditampilkan di UI.</p>
+      {% if errors.min_credits_required %}<p class="field-error">{{ errors.min_credits_required }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label class="check"><input type="checkbox" name="is_default" {% if form.is_default %}checked{% endif %}> Jadikan akun bawaan</label>
+      <label class="check"><input type="checkbox" name="is_active" checked> Aktif</label>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Tambah akun</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

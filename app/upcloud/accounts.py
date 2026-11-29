@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -337,15 +338,14 @@ class AccountRegistry:
 
     settings: Settings
     store: AccountStore
-    clock: object = None
+    # Pabrik client alternatif (dipakai tes agar tidak membuka koneksi nyata).
+    client_factory: object | None = None
     _runtimes: dict[int, AccountRuntime] = field(default_factory=dict)
-    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Lock sinkron: `for_account` juga dipanggil dari thread (lihat web/deps.py)
+    # sehingga `asyncio.Lock` tidak bisa dipakai.
+    _lock: threading.Lock = field(default_factory=threading.Lock)
     # Runtime "akun tunggal" lama (dari .env) supaya perilaku mode lama tetap sama.
     legacy_runtime: AccountRuntime | None = None
-
-    def __post_init__(self) -> None:
-        if self._lock is None:  # pragma: no cover - dataclass aneh
-            self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------------ inti
     async def for_account(self, account: AccountSnapshot) -> AccountRuntime:
@@ -353,20 +353,42 @@ class AccountRegistry:
         runtime = self._runtimes.get(account.id)
         if runtime is not None and runtime.snapshot == account:
             return runtime
-        async with self._lock:
+        with self._lock:
             runtime = self._runtimes.get(account.id)
             if runtime is not None and runtime.snapshot == account:
                 return runtime
             if runtime is not None:
                 # Setelan akun berubah (mis. token/batas): lepas client lama.
-                await runtime.client.aclose()
+                self._close_quietly(runtime.client)
             account_settings = self._account_settings(account)
-            client = UpCloudClient(account_settings)
+            if self.client_factory is not None:
+                client = self.client_factory(account_settings)  # type: ignore[operator]
+            else:
+                client = UpCloudClient(account_settings)
             service = UpCloudService(account_settings, client)
             runtime = AccountRuntime(snapshot=account, client=client, service=service)
             self._runtimes[account.id] = runtime
             logger.info("runtime akun dibuat: slug=%s dry_run=%s", account.slug, service.is_dry_run())
             return runtime
+
+    def _close_quietly(self, client) -> None:
+        """Tutup client tanpa peduli loop mana yang sedang berjalan.
+
+        Client bisa dibuat di thread (lewat `asyncio.run`) sehingga `aclose()`
+        milik loop lain tidak bisa di-await di sini; sisa koneksi akan dibuang
+        saat proses berhenti.
+        """
+        aclose = getattr(client, "aclose", None)
+        if aclose is None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop is None:
+            asyncio.run(aclose())
+            return
+        loop.create_task(aclose())
 
     async def for_slug(self, slug: str) -> AccountRuntime | None:
         snapshot = self.store.get_by_slug(slug)
@@ -386,16 +408,30 @@ class AccountRegistry:
             return None
         return await self.for_account(snapshot)
 
+    def default_slug(self) -> str | None:
+        """Slug akun bawaan (untuk pengalihan URL lama). Tanpa I/O jaringan."""
+        account = self.store.default()
+        return account.slug if account is not None else None
+
+    def peek(self, account_id: int) -> AccountRuntime | None:
+        """Runtime yang sudah dibuat (tanpa membuat baru). Untuk kode non-async."""
+        return self._runtimes.get(account_id)
+
     def invalidate(self, account_id: int) -> None:
         """Lupakan runtime (dipakai setelah token/setelan akun diubah)."""
         self._runtimes.pop(account_id, None)
 
     async def aclose(self) -> None:
+        async def tutup(client) -> None:
+            aclose = getattr(client, "aclose", None)
+            if aclose is not None:
+                await aclose()
+
         for runtime in list(self._runtimes.values()):
-            await runtime.client.aclose()
+            await tutup(runtime.client)
         self._runtimes.clear()
         if self.legacy_runtime is not None:
-            await self.legacy_runtime.client.aclose()
+            await tutup(self.legacy_runtime.client)
             self.legacy_runtime = None
 
     # --------------------------------------------------------------- bantuan

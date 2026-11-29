@@ -297,8 +297,51 @@ prioritas berubah, pekerjaan yang sudah ada tetap berguna.
 6. Migrasi awalnya menambah kolom `account_id` ke `settings`/`idempotency_keys`
    lalu membangun ulang tabel yang sama (kerja dua kali).
 
-### Belum dikerjakan (Tahap 2–6)
+## 8. Tahap 2 — yang sudah dikerjakan (rute per akun + UI kapasitas)
 
-Rute `/a/{slug}/…`, pemilih akun di UI, halaman CRUD akun di web, pemilih akun di
-bot, dan tampilan "berapa VPS dengan spek X masih bisa dibuat" (tanpa menampilkan
-saldo). Model data dan service sudah siap untuk semuanya.
+| Berkas | Isi |
+|---|---|
+| `app/web/accounts.py` | `ActiveAccount`, `resolve_account/require_account`, `account_url`, `switch_account_url`, `canonical_url`; slug dibaca dari path `/a/{slug}/…` (bukan cookie) |
+| `app/web/app.py` | registry dibuat di lifespan, middleware `attach_account`, router didaftarkan dua kali (tanpa & dengan prefiks `/a/{account_slug}`), pengalihan URL lama → `/a/{slug}` (307, hanya GET/HEAD), slug tak dikenal → **404** (bukan diam-diam akun default) |
+| `app/web/deps.py` | `get_service` async (membaca runtime akun), `page_context` menyediakan `account`, `accounts`, `url_for`, `multi_account`, `registry_ready` |
+| `app/upcloud/capacity.py` | `compute_capacity()` — berapa VPS lagi bisa dibuat per spec dari kuota cores/memory/storage + `MAX_SERVERS`; saldo hanya dipakai sebagai ambang tersembunyi |
+| `app/web/routes/accounts.py` | `/accounts`: daftar, tambah, ubah, uji token, jadikan bawaan, aktif/nonaktif, hapus; token tidak pernah dikirim balik ke browser |
+| `app/web/routes/{presets,settings}.py` | preset & setelan disimpan/dibaca **per akun**; akses silang lewat id ditolak; redirect tetap di akun aktif |
+| Template | pemilih akun di sidebar, semua tautan/form memakai `url_for`, kartu “Kapasitas akun” di halaman buat VPS |
+
+### Yang terbukti lewat tes
+
+- `tests/web/test_multi_account.py` (27): dua akun dalam satu instance; preset dan
+  setelan terpisah; preset akun lain tidak bisa dibuka lewat id; tautan nav tetap
+  di akun aktif; slug asing → 404 tanpa membocorkan data; `/accounts` CRUD
+  (tambah tanpa token/duplikat ditolak, uji token mencatat hasil, nonaktif
+  menghilangkan akun dari pemilih, akun terakhir tidak bisa dihapus, tanpa
+  `ACCOUNTS_ENCRYPTION_KEY` → 409 dengan pesan jelas); URL lama dialihkan ke
+  akun bawaan (query dipertahankan), `/login`, `/healthz`, `/accounts` tidak.
+- `tests/upcloud/...` kapasitas: batas kuota menentukan angka; saldo di bawah
+  ambang hanya menghasilkan alasan tanpa nominal.
+- Uji manual (mock UpCloud, dua token berbeda): produksi menampilkan 3 VPS,
+  lab kosong, kuota lab 2 core → semua spec “—”, dan halaman buat VPS produksi
+  menampilkan `Maksimal lagi = 3`. Tidak ada nominal saldo di HTML mana pun.
+
+### Bug yang ditemukan saat mengerjakan Tahap 2
+
+1. Registry membuat `UpCloudClient` sungguhan di tes (koneksi keluar gagal);
+   ditambahkan jalur `client_factory` untuk injeksi.
+2. `asyncio.Lock` di registry tidak bisa dipakai lintas thread saat service akun
+   disiapkan dari thread; diganti `threading.Lock`.
+3. `require_account` async sempat dipanggil tanpa `await` di route akun
+   (coroutine tidak pernah jalan) — ada tes regresi untuk ini.
+4. Checkbox `Form("on")`: nilai kosong dianggap “tidak dikirim”, sehingga akun
+   tidak pernah bisa dinonaktifkan; form sekarang dibaca mentah.
+5. Halaman `/accounts` sempat ikut teralihkan ke `/a/{slug}/accounts`.
+6. `/a/{slug}` yang tidak ada dulu jatuh ke akun default — berbahaya untuk aksi
+   destruktif; sekarang 404.
+7. Middleware akun berjalan di luar `SessionMiddleware` sehingga
+   `request.session` belum ada; akses sesi dibuat aman.
+
+### Belum dikerjakan (Tahap 3–6)
+
+CRUD akun di web sudah ada (bagian dari Tahap 3 rencana awal); yang tersisa:
+pemilih akun dan `account_id` di bot Telegram, halaman Log lintas akun, dan
+panduan upgrade untuk instalasi berjalan.
