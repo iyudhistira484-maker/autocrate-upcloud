@@ -6,7 +6,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 > Status: **selesai (Tahap 7 dari 7)** — arsitektur, client UpCloud + service
 > layer, bot Telegram, kontrak desain, dashboard web, **Docker Compose, panduan
 > instalasi Ubuntu, troubleshooting**, serta **CI GitHub Actions** (tes, build
-> image + probe container, validasi berkas deploy). 405 test tanpa jaringan,
+> image + probe container, validasi berkas deploy). 412 test tanpa jaringan,
 > `ruff` bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup
 > dilewati tanpa kredensial) dan UI belum dilihat di browser sungguhan selama
 > pengembangan lokal — image-nya kini dibuktikan di CI, detail di
@@ -24,6 +24,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
 | [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
 | [`docs/STAGE-7.md`](docs/STAGE-7.md) | hasil Tahap 7: CI, `/readyz`, perbaikan IP di balik proxy, sinkronisasi dokumen |
+| [`docs/LIVE-TEST.md`](docs/LIVE-TEST.md) | cara menguji ke akun UpCloud **nyata** dengan aman (baca-saja, token tidak pernah dibagikan) |
 | [`docs/INSTALL-UBUNTU.md`](docs/INSTALL-UBUNTU.md) | pemasangan langkah demi langkah di Ubuntu 22.04/24.04 (Docker dan systemd) |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | masalah umum: start, login, token, pembuatan VPS, bot, tampilan, log |
 | [`.env.example`](.env.example) | seluruh konfigurasi yang dibaca aplikasi |
@@ -133,7 +134,7 @@ app/web       FastAPI: routes, templates, static, pipeline job
 deploy/       unit systemd + contoh Caddy/Nginx
 docs/         arsitektur, API, per tahap, instalasi, troubleshooting
 scripts/      smoke test
-tests/        405 test (core, upcloud, bot, web)
+tests/        412 test (core, upcloud, bot, web)
 .github/      workflow CI (tes, build image, validasi deploy)
 ```
 

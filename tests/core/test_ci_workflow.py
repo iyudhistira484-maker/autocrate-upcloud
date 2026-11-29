@@ -22,6 +22,11 @@ def workflow() -> dict:
     return yaml.safe_load(WORKFLOW.read_text())
 
 
+@pytest.fixture(scope="module")
+def live() -> dict:
+    return yaml.safe_load(LIVE_WORKFLOW.read_text())
+
+
 def test_yaml_valid_dan_triggers_benar(workflow: dict) -> None:
     # `on` di YAML 1.1 terbaca sebagai boolean True; terima dua-duanya.
     triggers = workflow.get("on", workflow.get(True))
@@ -73,3 +78,28 @@ def test_setiap_job_yang_menjalankan_pytest_memasang_requirements(workflow: dict
         assert "requirements-dev.txt" in teks or "requirements.txt" in teks, (
             f"job {name} menjalankan pytest tanpa memasang dependensi runtime"
         )
+
+
+LIVE_WORKFLOW = ROOT / ".github" / "workflows" / "live-probe.yml"
+
+
+def test_workflow_live_hanya_manual_dan_tetap_baca_saja(live: dict) -> None:
+    """Uji ke akun nyata tidak boleh berjalan sendiri pada push/PR."""
+    trigger = live.get("on", live.get(True))
+    assert set(trigger) == {"workflow_dispatch"}
+
+
+def test_workflow_live_tidak_mencetak_token(live: dict) -> None:
+    run_text = "\n".join(str(step.get("run", "")) for step in live["jobs"]["live-probe"]["steps"])
+    assert "echo $UPCLOUD_API_TOKEN" not in run_text
+    assert "print(os.environ" not in run_text
+
+
+@pytest.mark.parametrize("path", ["ci.yml", "live-probe.yml"])
+def test_action_tidak_berbasis_node_20(path: str) -> None:
+    """Node 20 deprecated di runner; versi aksi harus yang lebih baru."""
+    text = (ROOT / ".github" / "workflows" / path).read_text()
+    for usang in ("actions/checkout@v4", "actions/setup-python@v5",
+                  "docker/setup-buildx-action@v3", "docker/build-push-action@v6",
+                  "actions/upload-artifact@v4"):
+        assert usang not in text, f"{path} masih memakai {usang} (Node 20)"
