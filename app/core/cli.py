@@ -7,6 +7,10 @@ Yang tersedia:
 - `check-config`   memeriksa konfigurasi tanpa membocorkan nilai rahasia
                    (`--env-file` untuk membaca berkas selain `.env`)
 - `db-init`        membuat tabel SQLite (idempoten) di DATABASE_URL
+- `account-add`    menambah akun UpCloud (token dibaca dari stdin, bukan argv)
+- `account-list`   daftar akun + status token (tanpa mencetak token)
+- `account-check`  verifikasi token akun ke API UpCloud (baca-saja)
+- `account-remove` hapus akun (menolak menghapus akun terakhir)
 
 Password tidak pernah diterima lewat argumen baris perintah (bocor di riwayat
 shell dan `ps`): hanya dari prompt TTY atau stdin.
@@ -66,7 +70,13 @@ def cmd_gen_secret(args: argparse.Namespace) -> int:
         print("Gagal membuat secret yang cukup panjang.", file=sys.stderr)
         return 1
     print(value)
-    print("\nSalin ke .env:  SESSION_SECRET=<nilai di atas>", file=sys.stderr)
+    print(
+        "\nSalin ke .env sebagai salah satu nilai acak berikut:\n"
+        "  SESSION_SECRET=<nilai di atas>\n"
+        "  ACCOUNTS_ENCRYPTION_KEY=<nilai di atas>   (khusus multi-akun)\n"
+        "Buat nilai berbeda untuk masing-masing; jangan pakai satu nilai untuk keduanya.",
+        file=sys.stderr,
+    )
     return 0
 
 
@@ -147,6 +157,171 @@ def cmd_db_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _open_account_store():
+    """Siapkan Database + AccountStore dari Settings (tanpa menampilkan rahasia)."""
+    from app.core.config import get_settings
+    from app.core.crypto import TokenCipher, TokenCipherError
+    from app.db.base import create_session_factory, engine_from_settings, init_db
+    from app.db.session import Database
+    from app.upcloud.accounts import AccountStore
+
+    settings = get_settings()
+    key = settings.accounts_encryption_key.get_secret_value()
+    if not key.strip():
+        raise TokenCipherError(
+            "ACCOUNTS_ENCRYPTION_KEY kosong. Buat dengan: python -m app.core.cli gen-secret"
+        )
+    engine = engine_from_settings(settings)
+    init_db(engine)
+    store = AccountStore(Database(create_session_factory(engine)), TokenCipher.from_key(key))
+    return engine, store, settings
+
+
+def _read_token_from_stdin(prompt: str) -> str:
+    """Token tidak pernah diterima lewat argv (bocor di riwayat shell & `ps`)."""
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt).strip()
+    return sys.stdin.readline().strip()
+
+
+def cmd_account_add(args: argparse.Namespace) -> int:
+    from app.core.crypto import TokenCipherError
+    from app.upcloud.accounts import AccountError
+
+    try:
+        engine, store, _ = _open_account_store()
+    except TokenCipherError as error:
+        print(f"Gagal: {error}", file=sys.stderr)
+        return 2
+    token = _read_token_from_stdin("Token API UpCloud: ")
+    try:
+        account = store.create(
+            slug=args.slug,
+            label=args.label or args.slug,
+            token=token,
+            is_default=args.default,
+            dry_run=not args.live,
+            max_servers=args.max_servers,
+        )
+    except (AccountError, TokenCipherError) as error:
+        print(f"Gagal: {error}", file=sys.stderr)
+        return 2
+    finally:
+        engine.dispose()
+    print(f"Akun '{account.slug}' ditambahkan (id={account.id}, token {account.token_hint}).")
+    print(f"Mode: {'DRY_RUN' if account.dry_run else 'NYATA (hati-hati)'}")
+    return 0
+
+
+def cmd_account_list(args: argparse.Namespace) -> int:
+    from app.core.crypto import TokenCipherError
+
+    try:
+        engine, store, _ = _open_account_store()
+    except TokenCipherError as error:
+        print(f"Gagal: {error}", file=sys.stderr)
+        return 2
+    try:
+        accounts = store.list_snapshots()
+    finally:
+        engine.dispose()
+    if not accounts:
+        print("Belum ada akun. Tambahkan dengan: python -m app.core.cli account-add")
+        return 0
+    print(f"{'ID':<3} {'SLUG':<14} {'LABEL':<20} {'TOKEN':<10} {'MODE':<8} {'STATUS':<10} USERNAME")
+    for account in accounts:
+        status = "aktif" if account.is_active else "nonaktif"
+        if account.is_default:
+            status += "*"
+        mode = "DRY_RUN" if account.dry_run else "NYATA"
+        print(
+            f"{account.id:<3} {account.slug:<14} {account.label[:19]:<20} "
+            f"{account.token_hint or '-':<10} {mode:<8} {status:<10} {account.username or '-'}"
+        )
+    return 0
+
+
+def cmd_account_check(args: argparse.Namespace) -> int:
+    """Panggil `/account` untuk akun tertentu — bukti token masih berlaku."""
+    import asyncio
+
+    from app.core.crypto import TokenCipherError
+    from app.upcloud.accounts import AccountError
+    from app.upcloud.client import UpCloudClient
+    from app.upcloud.service import UpCloudService
+
+    try:
+        engine, store, settings = _open_account_store()
+    except TokenCipherError as error:
+        print(f"Gagal: {error}", file=sys.stderr)
+        return 2
+
+    account = store.get_by_slug(args.slug) if not args.slug.isdigit() else store.get(int(args.slug))
+    if account is None:
+        print(f"Akun '{args.slug}' tidak ditemukan.", file=sys.stderr)
+        engine.dispose()
+        return 2
+
+    async def _run() -> int:
+        try:
+            token = store.token_for(account.id)
+        except AccountError as error:
+            print(f"Gagal: {error}", file=sys.stderr)
+            return 2
+        account_settings = settings.model_copy(
+            update={"upcloud_api_token": type(settings.upcloud_api_token)(token)}
+        )
+        async with UpCloudClient(account_settings) as client:
+            service = UpCloudService(account_settings, client)
+            try:
+                info = await service.get_account(refresh=True)
+            except Exception as error:  # AppError / jaringan
+                message = getattr(error, "message", type(error).__name__)
+                store.record_check(account.id, ok=False, message=message)
+                print(f"GAGAL {account.slug}: {message}", file=sys.stderr)
+                return 1
+        store.record_check(account.id, ok=True, message="Token valid.", username=info.username)
+        print(f"OK {account.slug}: username={info.username}")
+        limits = info.resource_limits
+        print(
+            "  batas resource: "
+            f"{limits.get('cores', '-')} core / {limits.get('memory', '-')} MiB / "
+            f"{limits.get('storage_total', '-')} GB"
+        )
+        return 0
+
+    try:
+        return asyncio.run(_run())
+    finally:
+        engine.dispose()
+
+
+def cmd_account_remove(args: argparse.Namespace) -> int:
+    from app.core.crypto import TokenCipherError
+    from app.upcloud.accounts import AccountError
+
+    try:
+        engine, store, _ = _open_account_store()
+    except TokenCipherError as error:
+        print(f"Gagal: {error}", file=sys.stderr)
+        return 2
+    account = store.get_by_slug(args.slug) if not args.slug.isdigit() else store.get(int(args.slug))
+    if account is None:
+        print(f"Akun '{args.slug}' tidak ditemukan.", file=sys.stderr)
+        engine.dispose()
+        return 2
+    try:
+        store.delete(account.id)
+    except AccountError as error:
+        print(f"Gagal: {error}", file=sys.stderr)
+        return 2
+    finally:
+        engine.dispose()
+    print(f"Akun '{account.slug}' dihapus. Token UpCloud tidak ikut dicabut — "
+          "cabut manual di Hub bila tidak dipakai lagi.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.core.cli",
@@ -175,6 +350,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     db_parser = sub.add_parser("db-init", help="buat tabel database (idempoten)")
     db_parser.set_defaults(func=cmd_db_init)
+
+    add_parser = sub.add_parser("account-add", help="tambah akun UpCloud (token lewat stdin)")
+    add_parser.add_argument("--slug", required=True, help="nama pendek untuk URL, mis. produksi")
+    add_parser.add_argument("--label", default="", help="nama tampil (default: slug)")
+    add_parser.add_argument("--default", action="store_true", help="jadikan akun default")
+    add_parser.add_argument(
+        "--live", action="store_true", help="akun ini boleh melakukan aksi nyata (DRY_RUN=false)"
+    )
+    add_parser.add_argument("--max-servers", type=int, default=None, help="batas VPS akun ini")
+    add_parser.set_defaults(func=cmd_account_add)
+
+    list_parser = sub.add_parser("account-list", help="daftar akun UpCloud")
+    list_parser.set_defaults(func=cmd_account_list)
+
+    check_parser_acc = sub.add_parser("account-check", help="verifikasi token akun (baca-saja)")
+    check_parser_acc.add_argument("slug", help="slug atau id akun")
+    check_parser_acc.set_defaults(func=cmd_account_check)
+
+    remove_parser = sub.add_parser("account-remove", help="hapus akun (bukan akun terakhir)")
+    remove_parser.add_argument("slug", help="slug atau id akun")
+    remove_parser.set_defaults(func=cmd_account_remove)
     return parser
 
 

@@ -51,11 +51,19 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False, future=True)
 
 
-def init_db(engine: Engine) -> None:
-    """Buat tabel yang belum ada. Idempoten; aman dipanggil setiap start."""
+def init_db(engine: Engine, *, migrate: bool = True) -> None:
+    """Buat tabel yang belum ada, lalu terapkan migrasi skema.
+
+    Idempoten; aman dipanggil setiap start. Migrasi hanya mengubah tabel bila
+    versi skema di database lebih lama (lihat `app/db/migrate.py`).
+    """
     from app.db import models  # noqa: F401  (pastikan model terdaftar)
 
     Base.metadata.create_all(engine)
+    if migrate:
+        from app.db.migrate import migrate as run_migrations
+
+        run_migrations(engine)
 
 
 def sqlite_file_path(url: str) -> Path | None:

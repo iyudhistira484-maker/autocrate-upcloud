@@ -1,8 +1,14 @@
 # Rancangan: multi-akun UpCloud dalam satu instance
 
-Status: **rancangan** — belum ada kode yang diubah. Dokumen ini menjawab
-pertanyaan "apakah bisa memakai 2 (atau lebih) akun UpCloud sekaligus" dan
-merinci pekerjaan, risiko, dan urutan aman untuk mewujudkannya.
+Status: **Tahap 1 (fondasi) SELESAI** — model akun, enkripsi token, migrasi
+v1→v2, registri service per akun, dan CLI akun sudah ada dan teruji. Tahap 2–6
+(rute `/a/{slug}`, UI, bot) belum dikerjakan. Lihat §7 untuk yang sudah jadi.
+
+Keputusan pemilik proyek (2026-11-29): akun bisa ditambah beberapa; saat membuat
+VPS pengguna memilih akun; **saldo kredit tidak ditampilkan** — yang tampil adalah
+"berapa VPS dengan spek X masih bisa dibuat" dari batas resource akun; enkripsi
+memakai kunci terpisah; satu bot dengan pemilih akun; nilai batas per akun
+menggantikan nilai global.
 
 ## 1. Kondisi sekarang
 
@@ -242,3 +248,57 @@ prioritas berubah, pekerjaan yang sudah ada tetap berguna.
 4. **Bot**: satu bot dengan pemilih akun (rekomendasi) atau satu bot per akun?
 5. **Batas**: `MAX_SERVERS`/biaya per akun **menggantikan** nilai global, atau
    nilai global menjadi batas atas?
+
+---
+
+## 7. Tahap 1 — yang sudah dikerjakan
+
+| Berkas | Isi |
+|---|---|
+| `app/db/models.py` | `UpCloudAccount`, `SchemaMeta`, `SCHEMA_VERSION = 2`, `DEFAULT_ACCOUNT_ID`; kolom `account_id` di `presets`, `activity_logs`, `created_servers`, `settings`, `idempotency_keys`, `bot_sessions`; unique preset menjadi `(account_id, name)` |
+| `app/db/migrate.py` (baru) | migrasi idempoten v1→v2: `ADD COLUMN` untuk tabel biasa, **bangun ulang** `presets` (constraint unik), `settings`, `idempotency_keys` (primary key), backup otomatis `pre-v<N>-<waktu>.db` |
+| `app/core/crypto.py` (baru) | `TokenCipher` (Fernet), `token_hint`, `mask_token`; menerima kunci Fernet 44 karakter atau frasa ≥32 karakter |
+| `app/upcloud/accounts.py` (baru) | `AccountStore` (CRUD + `token_for`), `AccountSnapshot` (tanpa token), `AccountSettings.resolve` (batas per akun), `AccountRegistry` (satu service+client per akun) |
+| `app/core/config.py` | `MULTI_ACCOUNT_ENABLED`, `ACCOUNTS_ENCRYPTION_KEY`; kunci enkripsi ikut disensor dari log; peringatan start bila multi-akun tanpa kunci |
+| `app/core/cli.py` | `account-add`, `account-list`, `account-check`, `account-remove` (token hanya dari stdin/TTY, tidak pernah argv) |
+| `app/db/repository.py` | `list_presets`, `get_preset`, `get_preset_by_name`, `list_created_servers`, `register_created_server`, `get_settings_map`, `set_setting(s)` menerima `account_id` (default 1 = perilaku lama) |
+
+### Yang terbukti lewat tes
+
+- `tests/core/test_migrate.py` (7): database v1 **berisi data** naik ke v2 tanpa
+  kehilangan baris; backup dibuat dan masih berskema lama; nama preset kini unik
+  per akun (akun 2 boleh memakai nama yang sama); migrasi idempoten 3×;
+  token akun tidak pernah tersimpan plaintext.
+- `tests/core/test_accounts.py` (30): token tidak ada di berkas SQLite mentah;
+  kunci berbeda tidak bisa mendekripsi; slug valid/tidak & slug terpakai;
+  akun terakhir tidak bisa dihapus; hanya satu akun default; ganti token
+  menghapus metadata verifikasi; `DRY_RUN=true` global **selalu** menang;
+  `AccountRegistry` memberi `service`, `cache`, dan `dry_state` **berbeda** per
+  akun; service memakai token akun, bukan token `.env`; akun nonaktif ditolak;
+  semua token akun ikut disensor dari log.
+- Uji manual: aplikasi dengan DB v1 (berisi preset & log) dinyalakan → migrasi
+  otomatis + backup, `/healthz`, `/readyz`, `/`, `/presets`, `/logs`, `/settings`,
+  `/servers/new` semua 200, preset dan log lama tetap tampil.
+
+### Bug yang ditemukan saat mengerjakan (dan sudah diperbaiki)
+
+1. `Database.begin()` **tidak** melakukan commit (hanya menutup sesi) — dua akun
+   yang ditambahkan berakhir sebagai satu baris dengan id yang sama. Semua
+   penulisan di `AccountStore` kini `commit()` eksplisit.
+2. `AppError` memakai `code`/`http_status` sebagai atribut kelas, sehingga
+   `super().__init__(code=...)` melempar `TypeError`.
+3. `gen-secret` menyuruh menyalin nilai ke `SESSION_SECRET` saja, padahal nilai
+   itu juga dipakai untuk `ACCOUNTS_ENCRYPTION_KEY` — pesannya diperbaiki agar
+   tidak mendorong orang memakai satu nilai untuk dua tujuan.
+4. `_apply_env_file` versi pertama menulis ke `os.environ` dan mencemari proses
+   (dua tes lain gagal). Diganti `_env_file` milik pydantic-settings.
+5. `constrained_columns` dari SQLAlchemy berisi **nama kolom** (string), bukan
+   dict; kode pertama salah mengindeks.
+6. Migrasi awalnya menambah kolom `account_id` ke `settings`/`idempotency_keys`
+   lalu membangun ulang tabel yang sama (kerja dua kali).
+
+### Belum dikerjakan (Tahap 2–6)
+
+Rute `/a/{slug}/…`, pemilih akun di UI, halaman CRUD akun di web, pemilih akun di
+bot, dan tampilan "berapa VPS dengan spek X masih bisa dibuat" (tanpa menampilkan
+saldo). Model data dan service sudah siap untuk semuanya.

@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     upcloud_backoff_base_seconds: float = Field(default=0.5, gt=0, le=10)
     upcloud_cache_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
     dry_run: bool = True
+    # Multi-akun: token disimpan terenkripsi di DB dengan kunci ini.
+    # Terpisah dari SESSION_SECRET supaya rotasi sesi tidak mematikan token akun.
+    # Buat dengan: python -m app.core.cli gen-secret
+    accounts_encryption_key: SecretStr = SecretStr("")
+    # false = perilaku lama (satu akun dari UPCLOUD_API_TOKEN di .env).
+    multi_account_enabled: bool = False
 
     # --- Batas biaya --------------------------------------------------------
     max_servers: int = Field(default=5, ge=0, le=500)
@@ -196,6 +202,11 @@ class Settings(BaseSettings):
             problems.append("TELEGRAM_BOT_TOKEN kosong; bot tidak akan berjalan.")
         if self.telegram_use_webhook and not self.telegram_webhook_secret.get_secret_value():
             problems.append("TELEGRAM_WEBHOOK_SECRET wajib diisi bila TELEGRAM_USE_WEBHOOK=true.")
+        if self.multi_account_enabled and not self.accounts_encryption_key.get_secret_value().strip():
+            problems.append(
+                "MULTI_ACCOUNT_ENABLED=true membutuhkan ACCOUNTS_ENCRYPTION_KEY "
+                "(buat dengan: python -m app.core.cli gen-secret)."
+            )
         return problems
 
     def secrets_for_redaction(self) -> list[str]:
@@ -206,6 +217,7 @@ class Settings(BaseSettings):
             self.telegram_webhook_secret.get_secret_value(),
             self.session_secret.get_secret_value(),
             self.admin_password_hash.get_secret_value(),
+            self.accounts_encryption_key.get_secret_value(),
         ]
         return [v for v in values if v and len(v) >= 6]
 

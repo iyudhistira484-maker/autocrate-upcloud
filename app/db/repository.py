@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    DEFAULT_ACCOUNT_ID,
     ActivityLog,
     BotSession,
     CreatedServer,
@@ -137,16 +138,30 @@ def list_logs(
 # ---------------------------------------------------------------------------
 # Preset
 # ---------------------------------------------------------------------------
-def list_presets(session: Session) -> list[Preset]:
-    return list(session.execute(select(Preset).order_by(Preset.name)).scalars().all())
+def list_presets(session: Session, account_id: int = DEFAULT_ACCOUNT_ID) -> list[Preset]:
+    stmt = (
+        select(Preset)
+        .where(Preset.account_id == account_id)
+        .order_by(Preset.name)
+    )
+    return list(session.execute(stmt).scalars().all())
 
 
-def get_preset(session: Session, preset_id: int) -> Preset | None:
-    return session.get(Preset, preset_id)
+def get_preset(
+    session: Session, preset_id: int, account_id: int = DEFAULT_ACCOUNT_ID
+) -> Preset | None:
+    """Preset hanya terlihat oleh akun pemiliknya (cegah akses silang via id)."""
+    preset = session.get(Preset, preset_id)
+    if preset is None or preset.account_id != account_id:
+        return None
+    return preset
 
 
-def get_preset_by_name(session: Session, name: str) -> Preset | None:
-    return session.execute(select(Preset).where(Preset.name == name)).scalar_one_or_none()
+def get_preset_by_name(
+    session: Session, name: str, account_id: int = DEFAULT_ACCOUNT_ID
+) -> Preset | None:
+    stmt = select(Preset).where(Preset.name == name, Preset.account_id == account_id)
+    return session.execute(stmt).scalar_one_or_none()
 
 
 def create_preset(session: Session, data: dict[str, Any]) -> Preset:
@@ -175,6 +190,7 @@ def delete_preset(session: Session, preset: Preset) -> None:
 def register_created_server(
     session: Session,
     *,
+    account_id: int = DEFAULT_ACCOUNT_ID,
     uuid: str,
     title: str,
     hostname: str,
@@ -186,6 +202,7 @@ def register_created_server(
     actor_id: str,
 ) -> CreatedServer:
     row = session.get(CreatedServer, uuid) or CreatedServer(uuid=uuid)
+    row.account_id = account_id
     row.title = title
     row.hostname = hostname
     row.zone = zone
@@ -212,8 +229,17 @@ def get_created_server(session: Session, uuid: str) -> CreatedServer | None:
     return session.get(CreatedServer, uuid)
 
 
-def list_created_servers(session: Session, *, include_destroyed: bool = False) -> list[CreatedServer]:
-    stmt = select(CreatedServer).order_by(CreatedServer.created_at.desc())
+def list_created_servers(
+    session: Session,
+    *,
+    account_id: int = DEFAULT_ACCOUNT_ID,
+    include_destroyed: bool = False,
+) -> list[CreatedServer]:
+    stmt = (
+        select(CreatedServer)
+        .where(CreatedServer.account_id == account_id)
+        .order_by(CreatedServer.created_at.desc())
+    )
     if not include_destroyed:
         stmt = stmt.where(CreatedServer.destroyed_at.is_(None))
     return list(session.execute(stmt).scalars().all())
@@ -231,15 +257,18 @@ SETTING_KEYS = (
 )
 
 
-def get_settings_map(session: Session) -> dict[str, str]:
-    rows = session.execute(select(Setting)).scalars().all()
+def get_settings_map(session: Session, account_id: int = DEFAULT_ACCOUNT_ID) -> dict[str, str]:
+    stmt = select(Setting).where(Setting.account_id == account_id)
+    rows = session.execute(stmt).scalars().all()
     return {row.key: row.value for row in rows}
 
 
-def set_setting(session: Session, key: str, value: str) -> None:
-    row = session.get(Setting, key)
+def set_setting(
+    session: Session, key: str, value: str, account_id: int = DEFAULT_ACCOUNT_ID
+) -> None:
+    row = session.get(Setting, {"account_id": account_id, "key": key})
     if row is None:
-        row = Setting(key=key, value=value)
+        row = Setting(account_id=account_id, key=key, value=value)
         session.add(row)
     else:
         row.value = value
@@ -247,13 +276,15 @@ def set_setting(session: Session, key: str, value: str) -> None:
     session.commit()
 
 
-def set_settings(session: Session, values: dict[str, str]) -> None:
+def set_settings(
+    session: Session, values: dict[str, str], account_id: int = DEFAULT_ACCOUNT_ID
+) -> None:
     for key, value in values.items():
         if key not in SETTING_KEYS:
             continue
-        row = session.get(Setting, key)
+        row = session.get(Setting, {"account_id": account_id, "key": key})
         if row is None:
-            session.add(Setting(key=key, value=value))
+            session.add(Setting(account_id=account_id, key=key, value=value))
         else:
             row.value = value
             row.updated_at = utcnow()
