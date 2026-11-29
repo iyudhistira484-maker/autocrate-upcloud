@@ -356,6 +356,7 @@ Target: `pytest` hijau tanpa akses jaringan. Test yang perlu jaringan ditandai
 1. **Arsitektur, struktur folder, `.env.example`** ← dokumen ini.
 2. Client UpCloud + unit test dengan mock.
 3. Bot Telegram.
-4. Design token, daftar komponen, sketsa layout tiap halaman.
+4. Design token, daftar komponen, sketsa layout tiap halaman —
+   **selesai**, lihat `docs/DESIGN.md` (kontrak visual untuk Tahap 5).
 5. Web dashboard.
 6. Docker, README (instalasi Ubuntu), troubleshooting.

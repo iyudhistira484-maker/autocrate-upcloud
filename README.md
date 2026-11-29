@@ -3,10 +3,12 @@
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **Tahap 3 dari 6 selesai** — arsitektur, client UpCloud + service
+> Status: **Tahap 4 dari 6 selesai** — arsitektur, client UpCloud + service
 > layer, dan **bot Telegram lengkap** (buat, daftar, detail, start/stop/restart,
 > hapus, saldo, preset, log aktivitas). 229 test tanpa jaringan (57 di antaranya
-> alur bot end-to-end lewat `Dispatcher.feed_update`). Web dashboard menyusul.
+> alur bot end-to-end lewat `Dispatcher.feed_update`), plus **kontrak desain**
+> (token warna dengan kontras terverifikasi, 29 komponen, sketsa layout
+> 360/768/1440px). Web dashboard menyusul.
 
 ## Dokumen
 
@@ -16,6 +18,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/UPCLOUD-API.md`](docs/UPCLOUD-API.md) | endpoint & field yang dipakai, catatan `VERIFIKASI` |
 | [`docs/STAGE-2.md`](docs/STAGE-2.md) | hasil Tahap 2: modul, keputusan, bug yang diperbaiki, batas pengujian |
 | [`docs/STAGE-3.md`](docs/STAGE-3.md) | hasil Tahap 3: perintah bot, alur, keputusan, bug, cara verifikasi |
+| [`docs/DESIGN.md`](docs/DESIGN.md) | Tahap 4: design token, kontras terukur, komponen, sketsa layout, aturan aksesibilitas |
 | [`.env.example`](.env.example) | seluruh konfigurasi yang dibaca aplikasi |
 
 ## Ringkasan stack
@@ -58,7 +61,7 @@ mengetik hostname persis.
 1. Arsitektur, struktur folder, `.env.example` — **selesai**
 2. Client UpCloud + unit test dengan mock — **selesai** (`docs/STAGE-2.md`)
 3. Bot Telegram — **selesai** (`docs/STAGE-3.md`)
-4. Design token, daftar komponen, sketsa layout
+4. Design token, daftar komponen, sketsa layout — **selesai** (`docs/DESIGN.md`)
 5. Web dashboard
 6. Docker, README instalasi Ubuntu, troubleshooting
 

@@ -1,1 +1,1 @@
-# Direktori disiapkan untuk Tahap 4-5 (lihat docs/ARCHITECTURE.md).
+# Direktori untuk dashboard web (Tahap 5). Kontrak visual ada di docs/DESIGN.md.
