@@ -202,11 +202,23 @@ class Settings(BaseSettings):
             problems.append("TELEGRAM_BOT_TOKEN kosong; bot tidak akan berjalan.")
         if self.telegram_use_webhook and not self.telegram_webhook_secret.get_secret_value():
             problems.append("TELEGRAM_WEBHOOK_SECRET wajib diisi bila TELEGRAM_USE_WEBHOOK=true.")
-        if self.multi_account_enabled and not self.accounts_encryption_key.get_secret_value().strip():
-            problems.append(
-                "MULTI_ACCOUNT_ENABLED=true membutuhkan ACCOUNTS_ENCRYPTION_KEY "
-                "(buat dengan: python -m app.core.cli gen-secret)."
-            )
+        if self.multi_account_enabled:
+            accounts_key = self.accounts_encryption_key.get_secret_value().strip()
+            if not accounts_key:
+                problems.append(
+                    "MULTI_ACCOUNT_ENABLED=true membutuhkan ACCOUNTS_ENCRYPTION_KEY "
+                    "(buat dengan: python -m app.core.cli gen-secret)."
+                )
+            elif len(accounts_key) < 32:
+                problems.append(
+                    "ACCOUNTS_ENCRYPTION_KEY minimal 32 karakter "
+                    "(buat dengan: python -m app.core.cli gen-secret)."
+                )
+            elif accounts_key == self.session_secret.get_secret_value().strip():
+                problems.append(
+                    "ACCOUNTS_ENCRYPTION_KEY harus BERBEDA dari SESSION_SECRET: "
+                    "mengganti kunci sesi tidak boleh membuat token akun harus diisi ulang."
+                )
         return problems
 
     def secrets_for_redaction(self) -> list[str]:

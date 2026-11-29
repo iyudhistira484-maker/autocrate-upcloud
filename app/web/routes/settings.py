@@ -82,7 +82,8 @@ async def settings_page(request: Request) -> Response:
     if limits.get("memory") is not None:
         limit_parts.append(format_memory(limits["memory"]))
     if limits.get("storage_total") is not None:
-        limit_parts.append(f"{limits['storage_total']} GB storage")
+        # `storage_total` dalam MiB -> tampilkan sebagai GB agar cocok dengan UI lain.
+        limit_parts.append(f"{int(limits['storage_total']) // 1024} GB storage")
 
     context = {
         **page_context(request, active_nav="settings"),

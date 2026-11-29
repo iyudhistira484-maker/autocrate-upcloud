@@ -371,6 +371,56 @@ UpCloud dua token, plus log server. Yang ditemukan:
 
 Setiap butir punya tes regresi di `tests/web/test_multi_account.py`.
 
+### Uji menyeluruh Tahap 1–2 — bug tambahan (gelombang 2)
+
+Uji ulang dengan aplikasi nyata, dua akun + anonim, menyasar **isolasi di level
+job/pipeline** (bukan hanya halaman) dan kesesuaian dengan keputusan produk:
+
+9. **Job bisa dibuka dari akun lain.** `WebFlowStore.owned_by()` hanya
+   memeriksa aktor, bukan akun. `GET /a/produksi/servers/jobs/{key}` milik akun
+   `lab` mengembalikan 200 **beserta hostname VPS akun lab**. Kini `owned_by()`
+   dan `take_password()` wajib mencocokkan `account_id`.
+10. **Kunci idempotensi lintas akun.** Karena butir 9, mengirim ulang
+    `idempotency_key` milik akun lain membuat POST dialihkan ke job akun lain
+    (data hostname ikut terbawa). Sekarang key hanya dicocokkan di akun aktif;
+    POST membuat job baru di akun yang benar.
+11. **Nominal saldo masih tampil** di `/settings` (“Saldo kredit USD 42,50”) dan
+    di bot `/balance`, bertentangan dengan keputusan produk (saldo tidak
+    ditampilkan; cukup kemampuan). Keduanya kini menampilkan status
+    (“Cukup untuk pembuatan VPS” / “di bawah ambang minimum”) tanpa angka.
+12. **Satuan kuota storage salah.** `resource_limits.storage_total` dari
+    `/account` satuannya **MiB**, tetapi ditampilkan dan dihitung sebagai GB
+    (50 GB menjadi “51200 GB”), sehingga batas storage praktis tidak pernah
+    membatasi. Kini dikonversi MiB → GiB di `compute_capacity` dan `/settings`.
+13. **Form preset menyimpan ke akun bawaan.** `action` pada
+    `preset_form.html` ditulis harfiah `/presets` (tanpa `url_for`), sehingga
+    menyimpan preset dari `/a/lab/presets/new` menulis ke akun default —
+    bertentangan dengan aturan “slug akun hanya dari URL”.
+14. **`POST /presets/new` menghasilkan 422 JSON.** Path itu diserap rute
+    `/presets/{preset_id}` (`int_parsing`) sehingga pengguna aplikasi HTML
+    menerima JSON. Ditambahkan rute jaring pengaman yang mengembalikan 303 +
+    pesan.
+15. **Atribusi pembuat lintas akun.** `get_created_server()` hanya memakai
+    `uuid`; detail server akun B bisa menampilkan pembuat dari baris akun A.
+    Kini menerima `account_id`.
+16. **`ACCOUNTS_ENCRYPTION_KEY` tidak divalidasi.** Kunci kosong, < 32
+    karakter, atau **sama dengan `SESSION_SECRET`** semuanya lolos
+    `startup_problems()`; yang terakhir bertentangan dengan keputusan opsi B.
+    Ketiganya kini dilaporkan sebagai masalah startup.
+
+Hasil akhir uji: **500 test lulus** (1 dilewati: integrasi live UpCloud tanpa
+token), ruff bersih, cakupan 86%. Uji manual tambahan yang lulus: konkurensi 8
+POST paralel → satu job/satu VPS; migrasi DB v1 → skema 2 lalu aplikasi berjalan
+di atasnya; webhook Telegram (404/403/400/200); CLI semua subcommand; halaman
+error 404 ber-HTML dan redirect anonim ke `/login`; semua template ter-compile
+dengan filter asli; 12 halaman akun tidak memuat nominal saldo.
+
+Catatan yang **belum diubah (menunggu keputusan)**: `compute_capacity`
+menghitung VPS berstatus `stopped` sebagai pemakai kuota core/memory. Ini
+konservatif (aman, tidak pernah menjanjikan kapasitas berlebih), tetapi bisa
+membuat estimasi “sisa bisa create” terlalu pesimistis dibanding kuota UpCloud
+yang dihitung per akun.
+
 ### Belum dikerjakan (Tahap 3–6)
 
 CRUD akun di web sudah ada (bagian dari Tahap 3 rencana awal); yang tersisa:

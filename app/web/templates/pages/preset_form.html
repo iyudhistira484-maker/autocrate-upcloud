@@ -19,7 +19,7 @@
 {% if load_error %}{{ alert_block("danger", "Data referensi tidak bisa dimuat", load_error, "/settings", "Periksa Pengaturan") }}{% endif %}
 {% if errors %}{{ alert_block("danger", "Ada isian yang perlu diperbaiki", errors.values() | list | first) }}{% endif %}
 
-<form method="post" action="{{ '/presets/' ~ preset_id if mode == 'edit' else '/presets' }}" class="form-grid">
+<form method="post" action="{{ url_for('/presets/' ~ preset_id if mode == 'edit' else '/presets') }}" class="form-grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="form-main">
     <section class="section" aria-labelledby="preset-dasar">

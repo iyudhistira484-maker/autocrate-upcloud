@@ -104,7 +104,9 @@ def test_log_tidak_bisa_dihapus(client) -> None:
 def test_pengaturan_menampilkan_akun_dan_batas(client) -> None:
     body = client.get("/settings").text
     assert "contoh-user" in body
-    assert "USD 42,50" in body
+    # Saldo tidak pernah ditampilkan sebagai nominal.
+    assert "USD 42,50" not in body
+    assert "Cukup untuk pembuatan VPS" in body or "Di bawah ambang" in body
     assert "MAX_SERVERS" in body
     assert "Mode DRY_RUN" in body
     assert "Terisi di .env" in body  # token tidak pernah ditampilkan nilainya

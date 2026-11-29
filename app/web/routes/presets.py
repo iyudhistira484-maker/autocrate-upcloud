@@ -149,6 +149,18 @@ async def preset_new(request: Request) -> Response:
     return await _form_context(request, form=form)
 
 
+@router.post("/presets/new")
+async def preset_new_post(request: Request) -> Response:
+    """Jaring pengaman: POST ke path form tidak boleh diserap rute detail.
+
+    Tanpa rute ini, `POST /presets/new` cocok dengan `/presets/{preset_id}`
+    dan pengguna menerima 422 JSON di aplikasi HTML. Form yang benar selalu
+    mengirim ke `/presets`; bila ada yang salah kirim, kembalikan ke form.
+    """
+    add_flash(request, "Form preset belum terkirim. Periksa isian lalu simpan lagi.", level="warning")
+    return RedirectResponse(account_url(request, "/presets/new"), status_code=303)
+
+
 @router.post("/presets", response_class=HTMLResponse)
 async def preset_create(request: Request) -> Response:
     service = await get_service(request)

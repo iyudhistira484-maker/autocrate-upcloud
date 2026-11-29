@@ -591,3 +591,121 @@ def test_mode_tunggal_menyembunyikan_menu_dan_form_akun(client) -> None:
     assert "Multi-akun belum diaktifkan" in body
     assert 'name="token"' not in body
     assert 'href="/accounts"' not in client.get("/").text
+
+
+def test_job_akun_lain_tidak_bisa_dibuka(multi_client) -> None:
+    """Bug: job hanya diperiksa per aktor, bukan per akun."""
+    _login(multi_client)
+    form = _valid_create_form(multi_client.get("/a/lab/servers/new").text)
+    location = multi_client.post("/a/lab/servers", data=form).headers["location"]
+    key = location.rsplit("/", 1)[-1]
+
+    opened = multi_client.get(f"/a/produksi/servers/jobs/{key}")
+    assert opened.status_code == 303
+    assert "audit-akun.example.com" not in opened.text
+
+    polled = multi_client.get(f"/a/produksi/servers/jobs/{key}/status")
+    assert "audit-akun.example.com" not in polled.text
+    assert "Proses tidak ditemukan" in polled.text
+
+    # Akun pemilik tetap bisa membukanya.
+    assert multi_client.get(location).status_code == 200
+
+
+def test_kunci_idempotensi_akun_lain_tidak_mengalihkan_ke_job_akun_lain(multi_client) -> None:
+    """Bug: key milik akun lain melempar pengguna ke job akun lain."""
+    _login(multi_client)
+    lab_form = _valid_create_form(multi_client.get("/a/lab/servers/new").text)
+    lab_job = multi_client.post("/a/lab/servers", data=lab_form).headers["location"]
+
+    prod_form = _valid_create_form(multi_client.get("/a/produksi/servers/new").text)
+    prod_form["idempotency_key"] = lab_form["idempotency_key"]
+    response = multi_client.post("/a/produksi/servers", data=prod_form)
+    assert response.status_code == 303
+    assert response.headers["location"] != lab_job
+    assert response.headers["location"].startswith("/a/produksi/servers/jobs/")
+
+
+def test_kuota_storage_dari_api_dibaca_sebagai_mib() -> None:
+    """`resource_limits.storage_total` satuannya MiB (dokumentasi API 1.3)."""
+    from datetime import datetime
+
+    from app.upcloud.capacity import compute_capacity
+    from app.upcloud.models import AccountInfo, Plan, ServerSummary
+
+    # 204800 MiB = 200 GiB. Bila salah dibaca sebagai GB, batas storage
+    # tampak 204800 GB dan tidak pernah membatasi apa pun.
+    account = AccountInfo(
+        username="u", credits=100, total_credits=100,
+        resource_limits={"cores": 64, "memory": 65536, "storage_total": 204800},
+    )
+    plan = Plan(
+        name="1xCPU-1GB", core_number=1, memory_mb=1024, storage_size_gb=50,
+        storage_tier="maxiops", public_traffic_out_gb=0, family="g", current_offering=True,
+    )
+    server = ServerSummary(
+        uuid="a", title="s", hostname="h", zone="z", plan="1xCPU-1GB", state="started",
+        core_number=1, memory_mb=1024, created_at=datetime(2026, 1, 1), license_hourly=0,
+    )
+    capacity = compute_capacity(
+        account, [server], [plan], storage_used_gb=150, max_servers=50, storage_per_vps=50
+    )
+    assert capacity.storage_gb_total == 200
+    # sisa 50 GB / 50 GB per VPS = 1
+    assert capacity.for_plan("1xCPU-1GB").max_servers == 1
+
+
+def test_form_preset_mengirim_ke_akun_yang_sedang_aktif(multi_client) -> None:
+    """Bug: action form ditulis harfiah `/presets` sehingga POST dari /a/lab/
+    tersimpan di akun default."""
+    _login(multi_client)
+    body = multi_client.get("/a/lab/presets/new").text
+    actions = [
+        a
+        for a in re.findall(r'<form[^>]+action="([^"]*)"', body)
+        if not a.startswith(("/logout", "/login", "/accounts"))
+    ]
+    assert actions, "form preset tidak ditemukan"
+    # `/a/lab` (pemilih akun) dan `/a/lab/presets` (form) sama-sama benar.
+    assert all(a == "/a/lab" or a.startswith("/a/lab/") for a in actions), actions
+    assert "/a/lab/presets" in actions
+
+
+def test_semua_aksi_form_dan_progress_berprefiks_akun(multi_client) -> None:
+    """Tidak boleh ada action/URL job absolut yang diam-diam pindah akun."""
+    _login(multi_client)
+    boleh_global = ("/login", "/logout", "/accounts")
+    for path in ["/a/lab/", "/a/lab/servers/new", "/a/lab/presets", "/a/lab/presets/new",
+                 "/a/lab/settings", "/a/lab/logs"]:
+        body = multi_client.get(path).text
+        for action in re.findall(r'<form[^>]+action="([^"]*)"', body):
+            if action.startswith(boleh_global):
+                continue
+            assert action.startswith("/a/lab"), (path, action)
+        for url in re.findall(r'data-progress-url="([^"]*)"', body):
+            assert url.startswith("/a/lab"), (path, url)
+
+
+def test_post_ke_presets_new_tidak_jatuh_ke_rute_detail(multi_client) -> None:
+    _login(multi_client)
+    form = {"csrf_token": _csrf(multi_client.get("/a/lab/presets/new").text), "name": "x"}
+    response = multi_client.post("/a/lab/presets/new", data=form)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/a/lab/presets/new"
+    # Halaman tujuan tetap HTML, bukan JSON 422 dari rute detail.
+    assert multi_client.get(response.headers["location"]).status_code == 200
+
+
+def test_atribusi_pembuat_tidak_diambil_dari_akun_lain(multi_db) -> None:
+    """Detail server akun B tidak boleh menampilkan pembuat dari baris akun A."""
+    from app.db import repository as repo
+
+    with multi_db.begin() as session:
+        repo.register_created_server(
+            session, account_id=1, uuid="dry-sama", title="a", hostname="a.example.com",
+            zone="fi-hel1", plan="1xCPU-1GB", template_uuid="t", storage_size_gb=25,
+            actor_kind="web", actor_id="admin",
+        )
+    with multi_db.begin() as session:
+        assert repo.get_created_server(session, "dry-sama", account_id=1) is not None
+        assert repo.get_created_server(session, "dry-sama", account_id=2) is None

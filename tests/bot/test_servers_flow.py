@@ -223,5 +223,7 @@ async def test_balance_saldo_di_bawah_minimum(harness) -> None:
     assert harness.service.settings.min_credits_required > 0
     await harness.send("/balance")
     text = harness.last_text()
-    assert "USD 0,00" in text, harness.all_text()
+    # Nominal tidak bocor; cukup status di bawah ambang.
+    assert "USD 0,00" not in text, harness.all_text()
+    assert "di bawah ambang minimum" in text
     assert "Tambah kredit" in text

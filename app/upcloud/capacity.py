@@ -27,6 +27,10 @@ from app.upcloud.models import AccountInfo, Plan, ServerSummary
 # adalah RAM yang dialokasikan ke VPS, jadi perbandingannya langsung.
 BYTES_PER_GB = 1024**3
 
+# `resource_limits.memory` dan `.storage_total` dari `/account` satuannya **MiB**
+# (dokumentasi UpCloud API 1.3 §3), sedangkan ukuran storage plan dalam GB.
+MIB_PER_GIB = 1024
+
 
 @dataclass(frozen=True)
 class Capacity:
@@ -120,8 +124,9 @@ def compute_capacity(
     """
     limits = account.resource_limits or {}
     cores_total = int(limits.get("cores") or 0)
-    memory_total = int(limits.get("memory") or 0)
-    storage_total = int(limits.get("storage_total") or 0)
+    memory_total = int(limits.get("memory") or 0)  # MiB
+    storage_total_mib = int(limits.get("storage_total") or 0)
+    storage_total = storage_total_mib // MIB_PER_GIB  # GB
     cores_used, memory_used, _ = _used_resources(servers)
     active = sum(1 for server in servers if server.is_active)
     servers_left = max(max_servers - active, 0) if max_servers > 0 else 0
@@ -134,7 +139,7 @@ def compute_capacity(
         by_cores = (cores_total - cores_used) // plan.core_number if plan.core_number else 0
         by_memory = (memory_total - memory_used) // plan.memory_mb if plan.memory_mb else 0
         if storage_total and storage_used_gb is not None and storage_per_vps:
-            by_storage = (storage_total - storage_used_gb) // storage_per_vps
+            by_storage = max(storage_total - storage_used_gb, 0) // storage_per_vps
         else:
             by_storage = by_cores  # tidak membatasi
         candidate = max(min(by_cores, by_memory, by_storage, servers_left), 0)

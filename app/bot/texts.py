@@ -297,7 +297,10 @@ def balance(
     lines = [
         "<b>Akun</b>",
         f"Username : <code>{escape(account.username)}</code>",
-        f"Saldo    : <code>{format_currency(account.total_credits, currency)}</code>",
+        # Nominal saldo tidak ditampilkan (keputusan produk): cukup status.
+        "Saldo    : <code>"
+        + ("di bawah ambang minimum" if account.total_credits < min_credits else "cukup")
+        + "</code>",
         f"VPS      : <code>{active}/{max_servers}</code>",
     ]
     if limits:

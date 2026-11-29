@@ -513,7 +513,7 @@ async def server_create(request: Request) -> Response:
     idempotency_key = raw.get("idempotency_key", "")
     if not idempotency_key:
         idempotency_key = uuidlib.uuid4().hex
-    existing = store.owned_by(idempotency_key, actor)
+    existing = store.owned_by(idempotency_key, actor, _account_id(request))
     if existing is not None:
         return redirect_to(request, f"/servers/jobs/{existing.key}", status_code=303)
 
@@ -584,11 +584,11 @@ async def server_job_page(request: Request, key: str) -> Response:
     store: pipeline.WebFlowStore = request.app.state.flows
     actor = get_actor(request)
     service = await get_service(request)
-    job = store.owned_by(key, actor)
+    job = store.owned_by(key, actor, _account_id(request))
     if job is None:
         add_flash(request, "Proses pembuatan tidak ditemukan atau sudah kedaluwarsa.", level="warning")
         return redirect_to(request, "/", status_code=303)
-    password = store.take_password(key, actor)
+    password = store.take_password(key, actor, _account_id(request))
     return _render(
         request,
         "pages/server_job.html",
@@ -607,7 +607,7 @@ async def server_job_status(request: Request, key: str) -> Response:
     store: pipeline.WebFlowStore = request.app.state.flows
     actor = get_actor(request)
     service = await get_service(request)
-    job = store.owned_by(key, actor)
+    job = store.owned_by(key, actor, _account_id(request))
     if job is None:
         return HTMLResponse(
             '<div class="alert" data-level="warning" role="status"><div class="alert-body">'
@@ -666,7 +666,7 @@ async def server_detail(request: Request, server_uuid: str) -> Response:
         )
 
     cost, cost_reason = await _detail_cost(service, server)
-    creator = await asyncio.to_thread(_creator_label, db, server.uuid)
+    creator = await asyncio.to_thread(_creator_label, db, server.uuid, _account_id(request))
     template_title = await _template_title(service, server)
     return _render(
         request,
@@ -690,9 +690,9 @@ async def server_detail(request: Request, server_uuid: str) -> Response:
     )
 
 
-def _creator_label(db: Database, server_uuid: str) -> str | None:
+def _creator_label(db: Database, server_uuid: str, account_id: int | None = None) -> str | None:
     with db.begin() as session:
-        row = repo.get_created_server(session, server_uuid)
+        row = repo.get_created_server(session, server_uuid, account_id=account_id)
     if row is None or not row.created_by_kind:
         return None
     return f"{row.created_by_kind}:{row.created_by_id}"

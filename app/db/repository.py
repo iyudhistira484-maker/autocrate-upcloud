@@ -230,8 +230,20 @@ def mark_server_destroyed(session: Session, uuid: str) -> None:
         session.commit()
 
 
-def get_created_server(session: Session, uuid: str) -> CreatedServer | None:
-    return session.get(CreatedServer, uuid)
+def get_created_server(
+    session: Session, uuid: str, *, account_id: int | None = None
+) -> CreatedServer | None:
+    """Baris atribusi VPS; bila `account_id` diberikan, hanya baris akun itu.
+
+    Dengan multi-akun, uuid yang sama tidak boleh membuat detail server akun
+    lain menampilkan pembuat dari akun yang berbeda.
+    """
+    row = session.get(CreatedServer, uuid)
+    if row is None:
+        return None
+    if account_id is not None and row.account_id != int(account_id):
+        return None
+    return row
 
 
 def list_created_servers(

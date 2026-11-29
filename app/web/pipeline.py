@@ -141,15 +141,23 @@ class WebFlowStore:
     def get(self, key: str) -> ServerJob | None:
         return self._jobs.get(key)
 
-    def owned_by(self, key: str, actor: Actor) -> ServerJob | None:
+    def owned_by(self, key: str, actor: Actor, account_id: int | None = None) -> ServerJob | None:
+        """Job milik aktor ini — dan, bila diberikan, milik akun ini.
+
+        Akun ikut diperiksa: dengan multi-akun, aktor yang sama (admin) bekerja
+        untuk beberapa akun, sehingga tanpa pemeriksaan akun job milik akun lain
+        bisa dibuka dan hostname-nya bocor.
+        """
         job = self._jobs.get(key)
         if job is None or job.actor != actor:
             return None
+        if account_id is not None and job.account_id != int(account_id):
+            return None
         return job
 
-    def take_password(self, key: str, actor: Actor) -> str | None:
+    def take_password(self, key: str, actor: Actor, account_id: int | None = None) -> str | None:
         """Ambil password sekali pakai; setelah dibaca, dihapus dari memori."""
-        job = self.owned_by(key, actor)
+        job = self.owned_by(key, actor, account_id)
         if job is None:
             return None
         password, job.one_time_password = job.one_time_password, None
