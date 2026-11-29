@@ -3,11 +3,13 @@
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **Tahap 5 dari 6 selesai** — arsitektur, client UpCloud + service
-> layer, **bot Telegram lengkap**, kontrak desain, dan **dashboard web** (daftar,
-> buat, detail, aksi daya, hapus, preset, log, pengaturan). 333 test tanpa
-> jaringan (101 di antaranya dashboard web, 60 alur bot end-to-end), `ruff`
-> bersih. Sisa Tahap 6: Docker Compose, instalasi Ubuntu, troubleshooting.
+> Status: **selesai (Tahap 6 dari 6)** — arsitektur, client UpCloud + service
+> layer, bot Telegram, kontrak desain, dashboard web, serta **Docker Compose,
+> panduan instalasi Ubuntu, dan troubleshooting**. 372 test tanpa jaringan
+> (114 di antaranya dashboard web + webhook, 60 alur bot end-to-end), `ruff`
+> bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup dilewati
+> tanpa kredensial) dan UI belum dilihat di browser sungguhan — detail di
+> `docs/STAGE-6.md`.
 
 ## Dokumen
 
@@ -19,6 +21,9 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/STAGE-3.md`](docs/STAGE-3.md) | hasil Tahap 3: perintah bot, alur, keputusan, bug, cara verifikasi |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Tahap 4: design token, kontras terukur, komponen, sketsa layout, aturan aksesibilitas |
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
+| [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
+| [`docs/INSTALL-UBUNTU.md`](docs/INSTALL-UBUNTU.md) | pemasangan langkah demi langkah di Ubuntu 22.04/24.04 (Docker dan systemd) |
+| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | masalah umum: start, login, token, pembuatan VPS, bot, tampilan, log |
 | [`.env.example`](.env.example) | seluruh konfigurasi yang dibaca aplikasi |
 
 ## Ringkasan stack
@@ -26,16 +31,35 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 Python 3.12 · FastAPI · aiogram 3 · httpx (async) · SQLAlchemy + SQLite ·
 Jinja2 + CSS bertoken sendiri (tanpa build step) + JS ~240 baris · Docker Compose.
 
-## Mulai cepat (setelah Tahap 6)
+## Mulai cepat
 
 ```bash
-cp .env.example .env          # isi UPCLOUD_API_TOKEN, TELEGRAM_BOT_TOKEN, ALLOWED_TELEGRAM_IDS
-python -m app.core.cli hash-password   # salin hash ke ADMIN_PASSWORD_HASH
-docker compose up -d --build
+git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git
+cd autocrate-upcloud
+cp .env.example .env
+
+# Tanpa Docker: buat venv dulu agar CLI bisa dipakai
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+python -m app.core.cli hash-password   # → ADMIN_PASSWORD_HASH (bungkus kutip tunggal)
+python -m app.core.cli gen-secret      # → SESSION_SECRET
+python -m app.core.cli check-config    # periksa tanpa membocorkan nilai
+
+docker compose up -d --build           # dashboard di http://127.0.0.1:8000
+docker compose --profile bot up -d     # bila memakai bot mode polling
 ```
 
 Biarkan `DRY_RUN=true` sampai semua alur (buat, start/stop, hapus) dicoba tanpa
-menyentuh server nyata.
+menyentuh server nyata. Panduan lengkap: [`docs/INSTALL-UBUNTU.md`](docs/INSTALL-UBUNTU.md).
+Masalah? [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
+
+### Menjalankan tanpa Docker
+
+```bash
+python -m app.web.app        # dashboard, uvicorn satu worker di 0.0.0.0:8000
+python -m app.bot.main       # bot mode polling (proses terpisah)
+```
+
+Untuk produksi tanpa Docker pakai unit systemd di [`deploy/`](deploy).
 
 ## Web dashboard
 
@@ -61,9 +85,14 @@ dialog konfirmasi, ringkasan biaya langsung, dan polling progres.
 
 ## Bot Telegram
 
-```bash
-python -m app.bot.main          # long polling, butuh TELEGRAM_BOT_TOKEN + ALLOWED_TELEGRAM_IDS
-```
+Dua cara jalan, pilih satu (Telegram hanya mengizinkan satu jalur per token):
+
+- **webhook** — `TELEGRAM_USE_WEBHOOK=true`, `TELEGRAM_WEBHOOK_SECRET`, dan
+  `TELEGRAM_WEBHOOK_PATH` acak. Bot berjalan di dalam proses dashboard, jadi
+  cukup satu container. Perlu `PUBLIC_BASE_URL` https yang bisa dijangkau
+  Telegram.
+- **polling** — `TELEGRAM_USE_WEBHOOK=false`, jalankan `python -m app.bot.main`
+  (atau `docker compose --profile bot up -d`).
 
 | Perintah | Isi |
 |---|---|
@@ -78,6 +107,32 @@ Hanya ID di `ALLOWED_TELEGRAM_IDS` yang dilayani. Pembuatan menunggu status
 `started`, lalu mengirim IP + cara login. Hapus selalu dua langkah: tombol, lalu
 mengetik hostname persis.
 
+## Operasional
+
+| Perintah | Kegunaan |
+|---|---|
+| `python -m app.core.cli hash-password` | hash argon2id untuk `ADMIN_PASSWORD_HASH` (input dari prompt, tidak lewat argumen) |
+| `python -m app.core.cli gen-secret` | `SESSION_SECRET` acak 64 karakter |
+| `python -m app.core.cli check-config` | ringkasan konfigurasi + daftar masalah, tanpa nilai rahasia |
+| `python -m app.core.cli db-init` | buat tabel SQLite (idempoten) |
+| `python -m scripts.smoke_web` | uji alur dashboard penuh tanpa jaringan/akun UpCloud |
+| `python -m scripts.smoke_dry_run` | uji alur service (butuh folder `tests/`, hanya untuk pengembangan) |
+| `GET /healthz` | status ringkas untuk healthcheck (`{"status":"ok","dry_run":true}`) |
+
+## Struktur singkat
+
+```
+app/core      konfigurasi, validasi, format, error, logging, CLI
+app/upcloud   client HTTP + service layer (dipakai bot & web)
+app/db        SQLAlchemy models, repository, session
+app/bot       aiogram: middleware, states, keyboards, handlers
+app/web       FastAPI: routes, templates, static, pipeline job
+deploy/       unit systemd + contoh Caddy/Nginx
+docs/         arsitektur, API, per tahap, instalasi, troubleshooting
+scripts/      smoke test
+tests/        372 test (core, upcloud, bot, web)
+```
+
 ## Tahapan
 
 1. Arsitektur, struktur folder, `.env.example` — **selesai**
@@ -85,6 +140,4 @@ mengetik hostname persis.
 3. Bot Telegram — **selesai** (`docs/STAGE-3.md`)
 4. Design token, daftar komponen, sketsa layout — **selesai** (`docs/DESIGN.md`)
 5. Web dashboard — **selesai** (`docs/STAGE-5.md`)
-6. Docker, README instalasi Ubuntu, troubleshooting
-
-Setiap tahap berhenti untuk ditinjau sebelum lanjut.
+6. Docker, README instalasi Ubuntu, troubleshooting — **selesai** (`docs/STAGE-6.md`)

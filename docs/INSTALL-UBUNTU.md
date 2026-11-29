@@ -1,0 +1,243 @@
+# Instalasi di Ubuntu (22.04 / 24.04 LTS)
+
+Dua jalur. **Docker** lebih singkat dan jadi pilihan default; **systemd**
+dipakai bila server tidak boleh menjalankan Docker.
+
+Sebelum mulai, siapkan:
+
+- token API UpCloud (Hub → Account → API tokens) dengan izin baca/tulis server;
+- token bot Telegram dari [@BotFather](https://t.me/BotFather);
+- ID Telegram numerik Anda (mis. dari [@userinfobot](https://t.me/userinfobot));
+- domain (opsional tapi disarankan) untuk TLS.
+
+---
+
+## A. Docker Compose (disarankan)
+
+### 1. Pasang Docker
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker "$USER"   # logout/login agar berlaku
+```
+
+### 2. Ambil kode dan siapkan konfigurasi
+
+```bash
+sudo mkdir -p /opt && cd /opt
+sudo git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git
+sudo chown -R "$USER":"$USER" autocrate-upcloud
+cd autocrate-upcloud
+cp .env.example .env
+```
+
+Isi `.env` minimal baris berikut (sisanya boleh dibiarkan):
+
+```ini
+UPCLOUD_API_TOKEN=ucat_...
+TELEGRAM_BOT_TOKEN=123456:ABC...
+ALLOWED_TELEGRAM_IDS=123456789
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD_HASH='$argon2id$...'
+SESSION_SECRET=...
+PUBLIC_BASE_URL=https://panel.contoh.id
+ALLOWED_HOSTS=panel.contoh.id
+DRY_RUN=true
+```
+
+Buat dua nilai rahasia itu tanpa mengetik manual:
+
+```bash
+docker run --rm -it -v "$PWD":/app -w /app autocrate-upcloud:local \
+  python -m app.core.cli hash-password      # belum ada image? lihat catatan di bawah
+```
+
+Alternatif tanpa image (pakai Python di host):
+
+```bash
+sudo apt-get install -y python3-venv
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python -m app.core.cli hash-password      # tempel hasilnya ke ADMIN_PASSWORD_HASH
+python -m app.core.cli gen-secret         # tempel hasilnya ke SESSION_SECRET
+deactivate
+```
+
+> **Tanda `$` di `.env`**: hash argon2 mengandung `$`. Bungkus nilainya dengan
+> tanda kutip tunggal (`ADMIN_PASSWORD_HASH='$argon2id$...'`) supaya Compose
+> tidak menganggapnya variabel.
+
+### 3. Nyalakan
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f web
+```
+
+Dashboard: `http://127.0.0.1:8000` (hanya localhost). Verifikasi:
+
+```bash
+curl -fsS http://127.0.0.1:8000/healthz     # {"status":"ok","dry_run":true}
+```
+
+### 4. Bot Telegram
+
+Pilih **satu** mekanisme:
+
+| Pilihan | Setelan | Cara jalan |
+|---|---|---|
+| Webhook (perlu domain https) | `TELEGRAM_USE_WEBHOOK=true`, `TELEGRAM_WEBHOOK_SECRET=<acak>`, `TELEGRAM_WEBHOOK_PATH=/tg/<acak>` | sudah otomatis di container `web` |
+| Polling | `TELEGRAM_USE_WEBHOOK=false` | `docker compose --profile bot up -d` |
+
+Jangan menyalakan keduanya: Telegram hanya mengizinkan satu jalur per token.
+
+### 5. TLS dengan Caddy (opsional, disarankan)
+
+```bash
+sudo apt-get install -y caddy
+sudo cp deploy/Caddyfile.example /etc/caddy/Caddyfile
+sudo nano /etc/caddy/Caddyfile          # ganti panel.contoh.id
+sudo systemctl reload caddy
+```
+
+Lalu di `.env`: `PUBLIC_BASE_URL=https://...`, `ALLOWED_HOSTS=...`,
+`TRUSTED_PROXY_HEADERS=true`, `docker compose up -d` (restart agar terbaca).
+
+### 6. Update
+
+```bash
+cd /opt/autocrate-upcloud
+git pull
+docker compose up -d --build
+```
+
+Data ada di volume `autocrate-data` (SQLite), tidak ikut terhapus.
+
+---
+
+## B. Tanpa Docker (systemd + venv)
+
+### 1. Paket sistem
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3.12 python3.12-venv python3-pip git curl tzdata
+sudo timedatectl set-timezone Asia/Jakarta
+```
+
+### 2. Pengguna, kode, dan venv
+
+```bash
+sudo useradd --system --create-home --home-dir /opt/autocrate-upcloud --shell /usr/sbin/nologin autocrate
+sudo mkdir -p /etc/autocrate /var/lib/autocrate
+sudo chown autocrate:autocrate /var/lib/autocrate
+sudo chmod 700 /var/lib/autocrate
+
+sudo git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git /opt/autocrate-upcloud
+sudo chown -R autocrate:autocrate /opt/autocrate-upcloud
+sudo -u autocrate python3 -m venv /opt/autocrate-upcloud/.venv
+sudo -u autocrate /opt/autocrate-upcloud/.venv/bin/pip install -r /opt/autocrate-upcloud/requirements.txt
+```
+
+### 3. Berkas environment
+
+```bash
+sudo install -m 600 -o root -g autocrate /opt/autocrate-upcloud/.env.example /etc/autocrate/autocrate.env
+sudo nano /etc/autocrate/autocrate.env
+```
+
+Wajib beda dari contoh:
+
+```ini
+DATABASE_URL=sqlite+pysqlite:////var/lib/autocrate/autocrate.db
+ADMIN_USERNAME=admin
+SESSION_SECRET=<hasil gen-secret>
+ALLOWED_HOSTS=panel.contoh.id,localhost,127.0.0.1
+```
+
+Buat hash password & secret sebagai pengguna biasa:
+
+```bash
+cd /opt/autocrate-upcloud
+python3 -m venv /tmp/hashvenv && /tmp/hashvenv/bin/pip -q install -r requirements.txt
+/tmp/hashvenv/bin/python -m app.core.cli hash-password
+/tmp/hashvenv/bin/python -m app.core.cli gen-secret
+rm -rf /tmp/hashvenv
+```
+
+Periksa konfigurasi (tidak menampilkan nilai rahasia):
+
+```bash
+sudo -u autocrate env $(sudo cat /etc/autocrate/autocrate.env | grep -v '^#' | xargs) \
+  /opt/autocrate-upcloud/.venv/bin/python -m app.core.cli check-config
+```
+
+### 4. Unit systemd
+
+```bash
+sudo cp /opt/autocrate-upcloud/deploy/autocrate-web.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now autocrate-web
+sudo systemctl status autocrate-web --no-pager
+journalctl -u autocrate-web -n 50 --no-pager
+```
+
+Bot polling (hanya bila `TELEGRAM_USE_WEBHOOK=false`):
+
+```bash
+sudo cp /opt/autocrate-upcloud/deploy/autocrate-bot.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now autocrate-bot
+```
+
+### 5. Reverse proxy
+
+Caddy atau Nginx: lihat `deploy/Caddyfile.example` / `deploy/nginx.conf.example`.
+Aplikasi hanya mendengarkan `127.0.0.1:8000`; proxy yang menghadap internet.
+
+### 6. Update
+
+```bash
+cd /opt/autocrate-upcloud
+sudo -u autocrate git pull
+sudo -u autocrate .venv/bin/pip install -r requirements.txt
+sudo systemctl restart autocrate-web autocrate-bot
+```
+
+---
+
+## Setelah terpasang
+
+1. **Tetap `DRY_RUN=true`** sampai semua alur dicoba. Di mode ini tidak ada
+   server nyata yang dibuat/diubah/dihapus.
+2. Masuk ke dashboard, cek **Pengaturan**: saldo, batas resource, dan apakah
+   zone/plan/template terbaca. Bila token salah, halaman menampilkan
+   "Akun tidak bisa dibaca" beserta perbaikannya.
+3. Buat satu VPS percobaan di DRY_RUN, cek alur progres, lalu hapus.
+4. Baru ubah `DRY_RUN=false`, restart service, dan coba satu VPS murah.
+5. Atur `MAX_SERVERS`, `MIN_CREDITS_REQUIRED`, dan `MAX_MONTHLY_COST` sesuai
+   anggaran.
+
+## Back-up
+
+SQLite berada di satu berkas (plus `-wal`/`-shm`). Back-up aman saat aplikasi
+berhenti, atau pakai perintah online:
+
+```bash
+# Docker
+docker compose exec web python -c "import sqlite3;src=sqlite3.connect('/data/autocrate.db');dst=sqlite3.connect('/data/backup.db');src.backup(dst)"
+
+# systemd
+sudo -u autocrate sqlite3 /var/lib/autocrate/autocrate.db ".backup '/var/lib/autocrate/backup.db'"
+```

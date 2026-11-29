@@ -25,6 +25,8 @@ ACTIONS = (
     "create_preset",
     "update_preset",
     "delete_preset",
+    "update_settings",
+    "refresh_cache",
     "login",
 )
 
@@ -37,7 +39,11 @@ ACTION_LABELS = {
     "create_preset": "Buat preset",
     "update_preset": "Ubah preset",
     "delete_preset": "Hapus preset",
+    "update_settings": "Ubah pengaturan",
+    "refresh_cache": "Muat ulang cache",
     "login": "Masuk",
+    "logout": "Keluar",
+    "login_failed": "Gagal masuk",
 }
 
 PERIODS = (1, 7, 30, 90)

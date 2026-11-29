@@ -69,11 +69,9 @@ async def run_polling(settings: Settings, service: UpCloudService, db: Database)
 
 async def _amain() -> int:
     """Entrypoint `python -m app.bot.main`: bot saja, tanpa web."""
-    from pathlib import Path
-
     from app.core.config import get_settings
     from app.core.logging import setup_logging
-    from app.db.base import create_db_engine, create_session_factory, init_db
+    from app.db.base import engine_from_settings, create_session_factory, init_db
     from app.db.session import Database
     from app.upcloud.client import UpCloudClient
 
@@ -87,9 +85,8 @@ async def _amain() -> int:
     if problems:
         return 2
 
-    if settings.database_url.startswith("sqlite+pysqlite:////"):
-        Path(settings.database_url.rsplit("////", 1)[1]).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_db_engine(settings.database_url)
+    # engine_from_settings juga membuat folder induk berkas SQLite.
+    engine = engine_from_settings(settings)
     init_db(engine)
     database = Database(create_session_factory(engine))
 

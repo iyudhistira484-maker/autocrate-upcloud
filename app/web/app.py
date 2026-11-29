@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -30,7 +31,7 @@ from app.upcloud.client import UpCloudClient
 from app.upcloud.service import UpCloudService
 from app.web import pipeline
 from app.web.deps import LoginRequired, current_user, security_headers
-from app.web.routes import auth, logs, presets, servers, settings as settings_routes
+from app.web.routes import auth, logs, presets, servers, settings as settings_routes, telegram
 from app.web.security import LoginRateLimiter
 from app.web.templating import build_templates
 
@@ -66,6 +67,56 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 
+class BotWebhookParts(NamedTuple):
+    """Objek bot yang harus ditutup saat aplikasi berhenti."""
+
+    bot: object
+    dispatcher: object
+
+
+async def start_bot_webhook(app: FastAPI) -> BotWebhookParts | None:
+    """Daftarkan webhook Telegram bila diaktifkan. Tidak melakukan apa pun bila tidak."""
+    settings: Settings = app.state.settings
+    if not settings.telegram_use_webhook:
+        return None
+    if not settings.telegram_bot_token.get_secret_value():
+        logger.warning("TELEGRAM_USE_WEBHOOK=true tetapi TELEGRAM_BOT_TOKEN kosong; webhook dilewati")
+        return None
+    if not settings.telegram_webhook_secret.get_secret_value():
+        logger.warning("TELEGRAM_USE_WEBHOOK=true tetapi TELEGRAM_WEBHOOK_SECRET kosong; webhook dilewati")
+        return None
+
+    from app.bot.main import build_bot, build_dispatcher
+
+    bot = build_bot(settings)
+    dispatcher = build_dispatcher(settings, app.state.service, app.state.db)
+    app.state.bot = bot
+    app.state.bot_dispatcher = dispatcher
+    url = f"{settings.public_base_url}{settings.telegram_webhook_path}"
+    try:
+        await bot.set_webhook(
+            url=url,
+            secret_token=settings.telegram_webhook_secret.get_secret_value(),
+            allowed_updates=dispatcher.resolve_used_update_types(),
+            drop_pending_updates=False,
+        )
+        logger.info("webhook Telegram didaftarkan di %s", settings.telegram_webhook_path)
+    except Exception:
+        # Dashboard tetap harus jalan walau Telegram tidak bisa dihubungi.
+        logger.exception("gagal mendaftarkan webhook Telegram; periksa PUBLIC_BASE_URL dan jaringan")
+    return BotWebhookParts(bot=bot, dispatcher=dispatcher)
+
+
+async def stop_bot_webhook(parts: BotWebhookParts | None) -> None:
+    if parts is None:
+        return
+    bot = parts.bot
+    try:
+        await bot.session.close()  # type: ignore[attr-defined]
+    except Exception:  # pragma: no cover - penutupan tidak boleh menghentikan shutdown
+        logger.warning("gagal menutup sesi Bot API")
+
+
 def build_web_app(
     settings: Settings | None = None,
     *,
@@ -90,6 +141,7 @@ def build_web_app(
             created_client = UpCloudClient(app.state.settings)
             app.state.client = created_client
             app.state.service = UpCloudService(app.state.settings, created_client)
+        bot_parts = await start_bot_webhook(app)
         logger.info(
             "dashboard siap (DRY_RUN=%s, versi skema=%s)",
             app.state.service.is_dry_run(),
@@ -98,6 +150,7 @@ def build_web_app(
         try:
             yield
         finally:
+            await stop_bot_webhook(bot_parts)
             if created_client is not None:
                 await created_client.aclose()
             if engine is not None:
@@ -117,6 +170,9 @@ def build_web_app(
     app.state.client = client
     app.state.db = db
     app.state.flows = pipeline.WebFlowStore()
+    # Diisi lifespan bila TELEGRAM_USE_WEBHOOK=true.
+    app.state.bot = None
+    app.state.bot_dispatcher = None
     app.state.login_limiter = LoginRateLimiter(
         max_attempts=settings.login_rate_limit_attempts,
         window_seconds=settings.login_rate_limit_window_seconds,
@@ -138,6 +194,10 @@ def build_web_app(
     )
 
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    # Webhook Telegram: publik (diautentikasi lewat secret token), path rahasia.
+    if settings.telegram_use_webhook:
+        app.include_router(telegram.router)
 
     # Route publik.
     app.include_router(auth.router)

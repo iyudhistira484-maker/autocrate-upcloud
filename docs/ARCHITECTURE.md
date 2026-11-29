@@ -35,12 +35,10 @@ Dokumen ini adalah hasil Tahap 1. Isinya mengikat untuk tahap berikutnya.
 ```
 autocrate-upcloud/
 ├── app/
-│   ├── main.py                     # FastAPI app: lifespan, router web, webhook bot
 │   ├── core/
 │   │   ├── config.py               # Settings (pydantic-settings) + validasi runtime
 │   │   ├── logging.py              # konfigurasi log + SecretRedactionFilter
 │   │   ├── errors.py               # AppError + pemetaan error UpCloud → pesan Indonesia
-│   │   ├── security.py             # argon2, session, CSRF, rate limit login
 │   │   ├── formatting.py           # format mata uang, tanggal, ukuran, status (id-ID)
 │   │   ├── validation.py           # hostname, SSH key, storage, UUID, input teks
 │   │   └── cli.py                  # `python -m app.core.cli hash-password`
@@ -67,25 +65,37 @@ autocrate-upcloud/
 │   │       ├── balance.py          # /balance
 │   │       └── presets.py          # /presets
 │   └── web/
+│       ├── app.py                  # FastAPI: lifespan, middleware, error handler, healthz
+│       ├── deps.py                 # PageContext, sesi, CSRF, flash, header keamanan
+│       ├── forms.py                # parsing + validasi form server/preset
+│       ├── pipeline.py             # job pembuatan/hapus dengan progres nyata
+│       ├── security.py             # argon2, CSRF, rate limit login
 │       ├── routes/
 │       │   ├── auth.py             # login/logout, rate limit, CSRF
-│       │   ├── servers.py          # daftar, buat, detail, aksi (HTMX)
+│       │   ├── servers.py          # daftar, buat, detail, aksi (fragmen server-side)
 │       │   ├── presets.py          # CRUD preset
 │       │   ├── logs.py             # log aktivitas + filter + paginasi
-│       │   └── settings.py         # pengaturan non-rahasia + diagnostik
+│       │   ├── settings.py         # pengaturan non-rahasia + diagnostik
+│       │   └── telegram.py         # webhook bot (path rahasia + secret header)
 │       ├── templates/
 │       │   ├── base.html
-│       │   ├── components/         # button, input, select, table, badge, modal, toast, dll.
+│       │   ├── macros/             # ui.html (badge, dialog, paginasi), icons.html
+│       │   ├── partials/           # cost_summary, job_status
 │       │   └── pages/              # servers_list, server_create, server_detail, presets,
 │       │                           # logs, settings, login, errors
 │       └── static/
-│           ├── css/app.css         # design token + komponen
-│           └── js/app.js           # HTMX helper, salin, tema, konfirmasi
+│           ├── css/tokens.css      # design token (terang + gelap)
+│           ├── css/app.css         # komponen C01-C29
+│           ├── js/app.js           # tema, salin, dialog, anti klik ganda, poll, estimasi
+│           └── fonts/              # IBM Plex Sans/Mono (lokal, OFL 1.1)
+├── deploy/                         # unit systemd + contoh Caddy/Nginx
+├── scripts/                        # smoke test (dry run & web)
 ├── tests/
 │   ├── conftest.py                 # fixture Settings, engine SQLite memory, respx router
 │   ├── upcloud/                    # unit test client, cache, service (mock HTTP)
-│   ├── core/                       # format, validasi, error mapping, security
-│   └── bot/                        # test handler FSM + otorisasi
+│   ├── core/                       # format, validasi, error mapping, security, CLI, deploy
+│   ├── bot/                        # test handler FSM + otorisasi
+│   └── web/                        # route HTML, CSRF, webhook, kontrak UI
 ├── docs/
 │   ├── ARCHITECTURE.md             # dokumen ini
 │   └── UPCLOUD-API.md              # kontrak API terverifikasi + catatan VERIFIKASI
@@ -121,13 +131,15 @@ Aturan lapisan:
 | `upcloud/client` | `httpx`, `Settings` | SQLAlchemy, aturan bisnis |
 | `db/repository` | SQLAlchemy | HTTP, format tampilan |
 
-Siklus hidup proses (`app/main.py`):
+Siklus hidup proses (satu proses `app/web/app.py` untuk dashboard + bot webhook;
+`app/bot/main.py` hanya untuk mode polling):
 
 1. Muat `Settings`, konfigurasi logging (tanpa token).
 2. Buat engine SQLite + `Base.metadata.create_all` (migrasi ringan idempoten).
 3. Buat satu `AsyncClient` HTTP dan satu `UpCloudService` per proses;
    disimpan di `app.state`, dibagikan bot & web.
-4. Registrasi router web dan dispatcher bot (webhook atau polling sesuai env).
+4. Registrasi router web; bila `TELEGRAM_USE_WEBHOOK=true`, dispatcher bot
+   dipasang di proses yang sama dan `set_webhook` dipanggil saat start.
 5. Shutdown: tutup client HTTP, dispose engine.
 
 ---

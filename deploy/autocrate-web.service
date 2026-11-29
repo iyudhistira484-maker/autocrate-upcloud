@@ -1,0 +1,48 @@
+# Dashboard autocrate-upcloud (tanpa Docker).
+# Pasang:
+#   sudo cp deploy/autocrate-web.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now autocrate-web
+[Unit]
+Description=autocrate-upcloud dashboard
+Documentation=https://github.com/iyudhistira484-maker/autocrate-upcloud
+After=network-online.target
+Wants=network-online.target
+# Jangan pernah jalankan dua proses yang menulis SQLite yang sama.
+Before=autocrate-bot.service
+
+[Service]
+Type=simple
+User=autocrate
+Group=autocrate
+WorkingDirectory=/opt/autocrate-upcloud
+EnvironmentFile=/etc/autocrate/autocrate.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=/opt/autocrate-upcloud/.venv/bin:/usr/local/bin:/usr/bin:/bin
+# Satu worker: WebFlowStore (progres pembuatan) ada di memori proses.
+ExecStart=/opt/autocrate-upcloud/.venv/bin/uvicorn app.web.app:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5s
+# Berhenti dengan rapi supaya SQLite tidak meninggalkan WAL yang menggantung.
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+# Pengerasan dasar.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+# Hanya folder data yang boleh ditulis.
+ReadWritePaths=/var/lib/autocrate
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

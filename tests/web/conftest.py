@@ -33,7 +33,7 @@ def web_settings(settings) -> Settings:
             "login_rate_limit_window_seconds": 60,
             "allowed_hosts": "testserver",
             "database_url": "sqlite+pysqlite://",
-            "telegram_bot_token": "42:TESTTOKEN",
+            "telegram_bot_token": SecretStr("42:TESTTOKEN"),
             "allowed_telegram_ids": "111",
         }
     )

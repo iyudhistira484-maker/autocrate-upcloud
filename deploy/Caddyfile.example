@@ -1,0 +1,38 @@
+# Contoh reverse proxy Caddy (TLS otomatis) untuk dashboard.
+#
+#   sudo cp deploy/Caddyfile.example /etc/caddy/Caddyfile
+#   sudo nano /etc/caddy/Caddyfile        # ganti domain
+#   sudo systemctl reload caddy
+#
+# Yang WAJIB disesuaikan di .env setelah memakai domain:
+#   PUBLIC_BASE_URL=https://panel.contoh.id
+#   ALLOWED_HOSTS=panel.contoh.id
+#   SESSION_COOKIE_SECURE=auto            # auto = true karena https
+#   TRUSTED_PROXY_HEADERS=true            # agar rate limit login memakai IP asli
+
+panel.contoh.id {
+	encode zstd gzip
+
+	# Header keamanan sudah dikirim aplikasi; Caddy hanya menambah HSTS.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# Batasi ukuran body: form terbesar hanya beberapa KB.
+	request_body {
+		max_size 1MB
+	}
+
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	log {
+		output file /var/log/caddy/autocrate.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}
