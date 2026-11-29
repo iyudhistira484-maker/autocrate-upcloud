@@ -117,3 +117,25 @@ def test_env_example_bisa_dibaca_settings() -> None:
     # Tidak ada nilai rahasia yang benar-benar terisi di berkas contoh.
     assert settings.upcloud_token.startswith("ganti-dengan")
     assert settings.session_secret.get_secret_value() == "ganti-dengan-32-byte-acak"
+
+
+@pytest.mark.parametrize(("path", "forbidden"), [
+    ("deploy/nginx.conf.example", "$proxy_add_x_forwarded_for"),
+    ("deploy/Caddyfile.example", "{remote_host}"),
+])
+def test_proxy_menimpa_x_forwarded_for(path: str, forbidden: str) -> None:
+    """`proxy_add_x_forwarded_for` menambah header klien → rate limit bisa dilewati.
+
+    Nginx harus memakai `$remote_addr` (menimpa). Caddy memakai `{remote_host}`
+    yang juga menimpa; keduanya dijaga agar tidak ada yang "memperbaiki" berkas
+    contoh kembali ke pola yang menambahkan header.
+    """
+    raw = (ROOT / path).read_text()
+    # Komentar boleh menyebut pola yang salah; yang diperiksa baris aktif saja.
+    text = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+    assert "X-Forwarded-For" in text
+    if path.endswith(".example") and path.startswith("deploy/nginx"):
+        assert forbidden not in text
+        assert "proxy_set_header X-Forwarded-For $remote_addr;" in text
+    else:
+        assert "header_up X-Forwarded-For {remote_host}" in text

@@ -7,6 +7,7 @@ Depends(csrf_guard)])`; `csrf_guard` tidak melakukan apa pun untuk method aman
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from typing import Any
 
@@ -58,12 +59,38 @@ def ensure_csrf_token(request: Request) -> str:
     return token
 
 
+def resolve_client_ip(peer: str, forwarded_for: str) -> str:
+    """Tentukan IP klien dari entri **paling kanan** `X-Forwarded-For`.
+
+    Reverse proxy menambahkan IP asli di ujung kanan rantai, sedangkan bagian
+    kiri sepenuhnya dikendalikan klien. Mengambil entri kiri (perilaku lama)
+    membuat rate limit login bisa dilewati hanya dengan memutar nilai header:
+
+        X-Forwarded-For: 10.9.9.1, 203.0.113.5   ->  ip = 10.9.9.1  (palsu)
+
+    Dengan entri kanan, yang dipakai adalah alamat yang dicatat proxy sendiri.
+    Karena itu proxy wajib **menimpa** header ini (`header_up X-Forwarded-For
+    {remote_host}` di Caddy, `proxy_set_header ... $remote_addr` di Nginx),
+    bukan menambahkannya (`$proxy_add_x_forwarded_for`).
+    """
+    parts = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+    if not parts:
+        return peer
+    candidate = parts[-1]
+    # Tolak nilai yang bukan alamat IP agar tidak bisa dipakai mengacak kunci
+    # rate limit dengan string sembarang.
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return peer
+    return candidate
+
+
 def _client_ip(request: Request, settings: Settings) -> str:
+    peer = request.client.host if request.client else "unknown"
     if settings.trusted_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+        return resolve_client_ip(peer, request.headers.get("x-forwarded-for", ""))
+    return peer
 
 
 def get_client_ip(request: Request) -> str:

@@ -24,6 +24,9 @@ panel.contoh.id {
 		max_size 1MB
 	}
 
+	# header_up MENGGANTI header dari klien, bukan menambahkan. Ini wajib:
+	# aplikasi mengambil IP klien dari entri paling kanan X-Forwarded-For, dan
+	# hanya nilai dari proxy kita yang boleh dipercaya.
 	reverse_proxy 127.0.0.1:8000 {
 		header_up X-Forwarded-For {remote_host}
 		header_up X-Forwarded-Proto {scheme}

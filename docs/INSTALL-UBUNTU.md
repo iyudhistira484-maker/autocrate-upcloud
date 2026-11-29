@@ -114,6 +114,13 @@ sudo systemctl reload caddy
 Lalu di `.env`: `PUBLIC_BASE_URL=https://...`, `ALLOWED_HOSTS=...`,
 `TRUSTED_PROXY_HEADERS=true`, `docker compose up -d` (restart agar terbaca).
 
+`TRUSTED_PROXY_HEADERS=true` hanya aman bila proxy **menimpa** `X-Forwarded-For`
+(bukan menambahkan). Kedua contoh di `deploy/` sudah begitu — Caddy memakai
+`header_up X-Forwarded-For {remote_host}`, Nginx memakai
+`proxy_set_header X-Forwarded-For $remote_addr`. Bila memakai
+`$proxy_add_x_forwarded_for`, klien bisa memutar nilai header untuk melewati
+rate limit login.
+
 ### 6. Update
 
 ```bash

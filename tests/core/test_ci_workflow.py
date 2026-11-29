@@ -1,0 +1,60 @@
+"""Validasi berkas CI: bentuk YAML, pekerjaan wajib, dan tidak ada rahasia.
+
+CI adalah satu-satunya tempat image Docker benar-benar di-build (tidak ada Docker
+di lingkungan pengujian lokal), jadi berkas ini diperlakukan sebagai kode: salah
+YAML atau job yang hilang berarti tidak ada yang menjaga rilis.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+yaml = pytest.importorskip("yaml")
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+@pytest.fixture(scope="module")
+def workflow() -> dict:
+    return yaml.safe_load(WORKFLOW.read_text())
+
+
+def test_yaml_valid_dan_triggers_benar(workflow: dict) -> None:
+    # `on` di YAML 1.1 terbaca sebagai boolean True; terima dua-duanya.
+    triggers = workflow.get("on", workflow.get(True))
+    assert "pull_request" in triggers
+    assert triggers["push"]["branches"] == ["main"]
+
+
+def test_tiga_pekerjaan_wajib_ada(workflow: dict) -> None:
+    assert set(workflow["jobs"]) == {"test", "image", "deploy-files"}
+
+
+def test_image_dibangun_setelah_tes_lulus(workflow: dict) -> None:
+    assert workflow["jobs"]["image"]["needs"] == "test"
+
+
+def test_tidak_memakai_rahasia_repo(workflow: dict) -> None:
+    """CI harus bisa jalan di fork & PR dari luar tanpa konfigurasi rahasia."""
+    assert "${{ secrets." not in WORKFLOW.read_text()
+
+
+def test_hak_akses_hanya_baca(workflow: dict) -> None:
+    assert workflow["permissions"] == {"contents": "read"}
+
+
+def test_job_image_memprob_kesehatan_dan_non_root(workflow: dict) -> None:
+    steps = workflow["jobs"]["image"]["steps"]
+    text = "\n".join(
+        " ".join(
+            str(step.get(key, "")) for key in ("uses", "run", "with")
+        )
+        for step in steps
+    )
+    assert "docker/build-push-action" in text
+    assert "/healthz" in text
+    assert "/readyz" in text
+    assert "id -u" in text  # memastikan container tidak jalan sebagai root
