@@ -98,7 +98,15 @@ def _light_values(light_block: str, name: str) -> set[str]:
 def test_breakpoint_mobile_360(client) -> None:
     css = _css(client)
     assert "max-width: 767px" in css
-    mobile = css[css.rfind("@media (max-width: 767px)") :]
+    # Satu berkas boleh punya beberapa blok 767px (komponen berbeda); semua
+    # digabung sebelum diperiksa.
+    awal = [m.start() for m in re.finditer(r"@media \(max-width: 767px\)", css)]
+    assert awal, "tidak ada breakpoint 767px"
+    potongan = []
+    for i, pos in enumerate(awal):
+        akhir = awal[i + 1] if i + 1 < len(awal) else len(css)
+        potongan.append(css[pos:akhir])
+    mobile = "\n".join(potongan)
     # Di layar 360 px kontrol naik ke 44 px dan tabel jadi daftar ringkas.
     assert "--control-height" in _tokens(client)
     assert "grid-template-columns" in mobile
