@@ -10,6 +10,9 @@
   <div>
     <h1>Log aktivitas</h1>
     <p class="lede">Semua aksi dari bot dan dashboard. Log hanya ditambah; tidak ada yang bisa diubah atau dihapus di sini.</p>
+    {% if account_mode == 'lintas' %}
+    <p class="lede"><strong>Tampilan lintas akun.</strong> Baris dari semua akun digabung dalam satu urutan; penanda akun ada di setiap baris.</p>
+    {% endif %}
   </div>
 </div>
 
@@ -44,6 +47,18 @@
         <option value="telegram" {% if actor_filter == 'telegram' %}selected{% endif %}>Telegram</option>
         <option value="system" {% if actor_filter == 'system' %}selected{% endif %}>Sistem</option>
       </select>
+      {% if account_choices %}
+      <label class="visually-hidden" for="log-account">Akun</label>
+      <select class="select" id="log-account" name="akun" data-auto-submit>
+        <option value="" {% if not account_filter or account_filter == account.slug %}selected{% endif %}>{{ account.label }} (akun ini)</option>
+        <option value="semua" {% if account_filter == 'semua' %}selected{% endif %}>Semua akun</option>
+        {% for item in account_choices %}
+        {% if item.slug != account.slug %}
+        <option value="{{ item.slug }}" {% if account_filter == item.slug %}selected{% endif %}>{{ item.label }}</option>
+        {% endif %}
+        {% endfor %}
+      </select>
+      {% endif %}
       <label class="visually-hidden" for="log-days">Periode</label>
       <select class="select" id="log-days" name="days" data-auto-submit>
         <option value="">Semua waktu</option>
@@ -57,11 +72,14 @@
   </div>
 
   {% if rows %}
-  <div class="log-list">
+  <div class="log-list" data-mode="{{ account_mode }}">
     {% for row in rows %}
     <article class="log-row">
       <span class="log-time">{{ row.created_at | dt(settings.display_timezone) }}</span>
       <span class="log-actor">{{ row.actor_kind }}:{{ row.actor_id }}</span>
+      {% if account_mode == 'lintas' %}
+      <span class="log-account">{{ account_names.get(row.account_id, "akun #" ~ row.account_id) }}</span>
+      {% endif %}
       <span class="log-action">{{ action_label(row.action) }}</span>
       <span class="log-target">
         <span class="label">{{ row.target_label or '—' }}</span>

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -193,7 +194,16 @@ def cmd_account_add(args: argparse.Namespace) -> int:
     except TokenCipherError as error:
         print(f"Gagal: {error}", file=sys.stderr)
         return 2
-    token = _read_token_from_stdin("Token API UpCloud: ")
+    if getattr(args, "from_env", False):
+        # Dipakai saat upgrade: pindahkan akun dari .env ke database tanpa
+        # mengetik ulang token (dan tanpa menaruhnya di riwayat shell).
+        token = os.environ.get("UPCLOUD_API_TOKEN", "").strip()
+        if not token:
+            print("Gagal: UPCLOUD_API_TOKEN di lingkungan kosong.", file=sys.stderr)
+            engine.dispose()
+            return 2
+    else:
+        token = _read_token_from_stdin("Token API UpCloud: ")
     try:
         account = store.create(
             slug=args.slug,
@@ -202,6 +212,8 @@ def cmd_account_add(args: argparse.Namespace) -> int:
             is_default=args.default,
             dry_run=not args.live,
             max_servers=args.max_servers,
+            max_monthly_cost=args.max_monthly_cost,
+            min_credits_required=args.min_credits,
         )
     except (AccountError, TokenCipherError) as error:
         print(f"Gagal: {error}", file=sys.stderr)
@@ -358,7 +370,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_parser.add_argument(
         "--live", action="store_true", help="akun ini boleh melakukan aksi nyata (DRY_RUN=false)"
     )
+    add_parser.add_argument(
+        "--from-env",
+        action="store_true",
+        help="ambil token dari UPCLOUD_API_TOKEN (untuk memindahkan akun .env)",
+    )
     add_parser.add_argument("--max-servers", type=int, default=None, help="batas VPS akun ini")
+    add_parser.add_argument(
+        "--min-credits", type=float, default=None, help="ambang saldo minimum akun ini (USD)"
+    )
+    add_parser.add_argument(
+        "--max-monthly-cost", type=float, default=None, help="batas biaya bulanan akun ini (USD)"
+    )
     add_parser.set_defaults(func=cmd_account_add)
 
     list_parser = sub.add_parser("account-list", help="daftar akun UpCloud")
