@@ -32,6 +32,13 @@ Tiga jalur, pilih satu:
 
 ### c. Masuk ke VPS
 
+> **Satu aturan yang menghindari banyak kebingungan:** seluruh panduan ini
+> dijalankan sebagai `root` **di dalam folder repo**. Bila Anda sudah `root`,
+> jangan pakai `sudo -i` lagi — perintah itu memindahkan Anda ke `/root`,
+> sehingga `git pull` berikutnya gagal dengan `fatal: not a git repository`
+> dan tidak ada perintah yang berjalan. Kalau prompt menampilkan `~#`,
+> kembali dulu dengan `cd /opt/autocrate`.
+
 ```bash
 ssh root@IP_VPS
 apt update && apt upgrade -y
@@ -128,9 +135,14 @@ lewati tunnel dan pakai cara 3b.
 **Cara 3b — buka port 8000 ke jaringan.**
 
 ```bash
+cd /opt/autocrate      # berkas contoh ada di folder repo, bukan di /root
+ls docker-compose.override.example.yml    # bila "No such file": git pull dulu
 cp docker-compose.override.example.yml docker-compose.override.yml
 docker compose up -d
 ```
+
+Berkas contoh ini baru ada sejak **v1.2.0**. Di versi lebih lama, berkasnya
+belum ada dan pesannya `cp: cannot stat ... No such file or directory`.
 
 **Jangan menyunting `docker-compose.yml` langsung.** Berkas itu dilacak git:
 suntingan Anda akan hilang pada `git pull` berikutnya, dan `git pull` bahkan
