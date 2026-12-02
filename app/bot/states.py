@@ -15,6 +15,7 @@ from aiogram.fsm.state import State, StatesGroup
 class CreateFlow(StatesGroup):
     zone = State()
     plan = State()
+    plan_cari = State()
     os = State()
     storage = State()
     hostname = State()
