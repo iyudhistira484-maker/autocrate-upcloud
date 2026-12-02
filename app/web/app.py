@@ -82,7 +82,7 @@ class SecurityHeadersMiddleware:
 
         async def send_wrapper(message):
             if message["type"] == "http.response.start":
-                headers = security_headers(self.settings, is_https=self.settings.is_https)
+                headers = security_headers(self.settings, is_https=self.settings.hsts_enabled)
                 existing = {key.lower() for key, _ in message.get("headers", [])}
                 raw = list(message.get("headers", []))
                 for key, value in headers.items():
@@ -502,6 +502,21 @@ def build_web_app(
             # dilanjutkan agar pengguna bisa membuka /accounts.
             request.state.account = None
             request.state.account_error = str(error)
+
+            # Pemasangan baru (multi-akun aktif, belum ada satu akun pun):
+            # mendaratkan pengguna ke halaman Akun, bukan 404. 404 di sini
+            # terbaca seperti aplikasi rusak padahal tinggal menambah akun.
+            belum_ada_akun = getattr(error, "tidak_ada_akun", False)
+            # `/metrics` di-scrape tanpa sesi akun dan punya pengaman token
+            # sendiri: tidak boleh dialihkan ke mana pun.
+            halaman_aman = (
+                path in {"/accounts", "/login", "/logout", "/healthz", "/readyz"}
+                or path == (settings.metrics_path or "/metrics")
+                or path.startswith("/static/")
+            )
+            if belum_ada_akun and not halaman_aman and not _is_account_prefixed(path):
+                return RedirectResponse("/accounts", status_code=303)
+
             if _is_account_prefixed(path):
                 return render_error(
                     request,

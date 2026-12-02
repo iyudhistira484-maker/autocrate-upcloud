@@ -32,6 +32,8 @@ class AccountNotFound(Exception):
     def __init__(self, slug: str) -> None:
         super().__init__(f"Akun '{slug}' tidak ditemukan atau sedang nonaktif.")
         self.slug = slug
+        # Slug khusus penanda "multi-akun aktif tetapi tabel akun masih kosong".
+        self.tidak_ada_akun = slug == "(tidak ada akun)"
 
 
 class AccountRequired(Exception):
