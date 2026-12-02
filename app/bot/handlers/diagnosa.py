@@ -88,6 +88,13 @@ async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
     else:
         baris += ["", "Semua data terbaca. ✅"]
         try:
+            akun = await service.get_account()
+            baris.append(
+                f"Mode trial   : {'YA' if akun.trial_mode else 'tidak'}"
+            )
+        except AppError:
+            pass
+        try:
             buku = await service.get_price_book()
             zona = [z for z in await service.list_zones() if z.public]
             tanpa_harga = [z.id for z in zona if buku.zone(z.id) is None]
@@ -97,6 +104,19 @@ async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
                     "<b>Zone tanpa data harga</b>",
                     ", ".join(f"<code>{z}</code>" for z in tanpa_harga),
                     "Jangan pilih zone ini sampai data harga terbaca.",
+                ]
+            boleh = await service.zona_boleh_dipakai()
+            if boleh:
+                baris += [
+                    "",
+                    "<b>Zone yang bisa dipakai</b>",
+                    ", ".join(f"<code>{zone.id}</code>" for zone in boleh),
+                ]
+            if len(boleh) < len(zona):
+                baris += [
+                    "",
+                    f"{len(zona) - len(boleh)} zone lain tersembunyi karena akun "
+                    "trial: UpCloud menjawab ZONE_FORBIDDEN_IN_TRIAL di sana.",
                 ]
             templat = await service.list_templates()
             per_zona: dict[str, int] = {}

@@ -110,6 +110,9 @@ class Zone:
     id: str
     description: str
     public: bool
+    # `trial_allowed` hanya ada di API versi baru. `None` berarti API tidak
+    # memberi tahu, dan bot tidak boleh menebak.
+    trial_allowed: bool | None = None
 
     @classmethod
     def from_api(cls, item: dict[str, Any]) -> "Zone":
@@ -117,7 +120,23 @@ class Zone:
             id=str(item.get("id") or ""),
             description=str(item.get("description") or item.get("id") or ""),
             public=_as_yes(item.get("public")),
+            trial_allowed=(
+                _as_yes(item.get("trial_allowed")) if "trial_allowed" in item else None
+            ),
         )
+
+    def bisa_dipakai(self, *, trial: bool) -> bool:
+        """Apakah zone ini boleh dipilih pada mode akun saat ini.
+
+        Akun trial ditolak UpCloud di sebagian zone
+        (`ZONE_FORBIDDEN_IN_TRIAL`). Menawarkan zone itu hanya membuat
+        pengguna menyelesaikan wizard lalu gagal di langkah terakhir.
+        """
+        if not self.public:
+            return False
+        if trial and self.trial_allowed is False:
+            return False
+        return True
 
 
 # ---------------------------------------------------------------------------
