@@ -573,3 +573,63 @@ async def test_label_plan_tidak_disingkat() -> None:
     label = rows[0][0].text
     assert label.startswith("CLOUDNATIVE-2xCPU-8GB")
     assert any(btn.text.startswith("Cari plan") for row in rows for btn in row)
+
+
+# ---------------------------------------------------------------------------
+# Akun trial: zone terbatas
+# ---------------------------------------------------------------------------
+async def test_zone_trial_ditolak_dijelaskan_bukan_soal_token() -> None:
+    """`ZONE_FORBIDDEN_IN_TRIAL` bukan masalah token API."""
+    from app.core.errors import error_from_response
+
+    e = error_from_response(
+        403,
+        {
+            "error": {
+                "error_code": "ZONE_FORBIDDEN_IN_TRIAL",
+                "error_message": "The zone sg-sin1 is not available during trial.",
+            }
+        },
+    )
+    assert "token" not in e.message.lower()
+    assert "sg-sin1" in e.message
+    assert "trial" in e.detail.lower()
+    assert "zone lain" in e.detail.lower()
+
+
+async def test_wizard_menyembunyikan_zone_yang_terlarang_trial() -> None:
+    """Zone dengan trial_allowed=no tidak ditawarkan saat akun trial."""
+    from app.upcloud.models import Zone
+
+    from app.upcloud.service import UpCloudService
+    from tests.conftest import FakeClient, load_fixture
+
+    from app.core.config import get_settings
+
+    settings = get_settings().model_copy(
+        update={"upcloud_api_token": type(get_settings().upcloud_api_token)("x" * 40)}
+    )
+    client = FakeClient()
+    akun = load_fixture("account.json")
+    akun["account"]["trial_mode"] = "1"
+    client.on("GET", "/account", akun)
+    client.on(
+        "GET",
+        "/zone",
+        {
+            "zones": {
+                "zone": [
+                    {"id": "fi-hel1", "description": "Helsinki", "public": "yes", "trial_allowed": "yes"},
+                    {"id": "sg-sin1", "description": "Singapore", "public": "yes", "trial_allowed": "no"},
+                    {"id": "de-fra1", "description": "Frankfurt", "public": "yes"},
+                ]
+            }
+        },
+    )
+    service = UpCloudService(settings, client)
+    boleh = [zone.id for zone in await service.zona_boleh_dipakai()]
+    assert boleh == ["fi-hel1", "de-fra1"]
+    assert Zone("sg-sin1", "Singapore", True, False).bisa_dipakai(trial=True) is False
+    assert Zone("sg-sin1", "Singapore", True, False).bisa_dipakai(trial=False) is True
+    # API yang tidak memberi `trial_allowed` tidak boleh ditebak: tetap ditawarkan.
+    assert Zone("de-fra1", "Frankfurt", True, None).bisa_dipakai(trial=True) is True

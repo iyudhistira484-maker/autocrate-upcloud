@@ -173,6 +173,27 @@ class UpCloudService:
         )
         return AccountInfo.from_api(payload)
 
+    async def zona_boleh_dipakai(self, *, refresh: bool = False) -> list[Zone]:
+        """Zone publik yang bisa dipakai akun ini sekarang.
+
+        Akun trial dibatasi UpCloud: sebagian zone menjawab
+        `ZONE_FORBIDDEN_IN_TRIAL`. Bila status trial tidak terbaca, semua zone
+        publik dikembalikan supaya bot tidak menyembunyikan pilihan yang sah.
+        """
+        zona = [z for z in await self.list_zones(refresh=refresh) if z.public]
+        try:
+            account = await self.get_account(refresh=refresh)
+        except UpCloudError:
+            return [z for z in zona if z.bisa_dipakai(trial=False)]
+        return [z for z in zona if z.bisa_dipakai(trial=account.trial_mode)]
+
+    async def mode_trial(self) -> bool:
+        """True bila akun sedang dalam mode trial. Tidak pernah menebak."""
+        try:
+            return (await self.get_account()).trial_mode
+        except UpCloudError:
+            return False
+
     async def list_zones(self, *, refresh: bool = False) -> list[Zone]:
         async def loader() -> list[Zone]:
             items = await self.client.iter_all_pages("zone", "zones", "zone")

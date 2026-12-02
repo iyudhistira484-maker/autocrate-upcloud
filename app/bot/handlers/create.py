@@ -63,7 +63,7 @@ async def _mulai_wizard(
     """Langkah pertama wizard, dipakai perintah /create dan tombol menu."""
     await state.clear()
     try:
-        zones = [zone for zone in await service.list_zones() if zone.public]
+        zones = await service.zona_boleh_dipakai()
         plans = [plan for plan in await service.list_plans() if plan.current_offering]
     except AppError as error:
         await _kirim(edit, message, texts.error_message(error.message, error.detail), None)
@@ -117,7 +117,7 @@ async def cb_create(callback: CallbackQuery, state: FSMContext, service: UpCloud
 @router.callback_query(CreateFlow.zone, F.data.startswith("act:zonepage:"))
 async def cb_zone_page(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
     page = int(callback.data.rsplit(":", 1)[1])
-    zones = [zone for zone in await service.list_zones() if zone.public]
+    zones = await service.zona_boleh_dipakai()
     await state.update_data(page=page)
     await safe_answer(callback)
     await edit_or_send(callback, texts.zones_menu(), keyboards.zones(zones, page=page, per_page=PER_PAGE))
@@ -126,7 +126,7 @@ async def cb_zone_page(callback: CallbackQuery, state: FSMContext, service: UpCl
 @router.callback_query(CreateFlow.zone, F.data.startswith("act:zone:"))
 async def cb_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
     zone_id = callback.data.split(":", 2)[2]
-    public_zones = {zone.id for zone in await service.list_zones() if zone.public}
+    public_zones = {zone.id for zone in await service.zona_boleh_dipakai()}
     if zone_id not in public_zones:
         await safe_answer(callback, "Zone tidak tersedia", alert=True)
         return
@@ -246,7 +246,7 @@ def cari_plan(plans: list[Plan], kuery: str) -> list[Plan]:
 
 @router.callback_query(CreateFlow.plan, F.data.startswith("act:back:zone"))
 async def cb_back_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
-    zones = [zone for zone in await service.list_zones() if zone.public]
+    zones = await service.zona_boleh_dipakai()
     data = await state.get_data()
     page = int(data.get("page", 0) or 0)
     await state.set_state(CreateFlow.zone)

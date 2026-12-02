@@ -115,13 +115,32 @@ class UpCloudForbiddenError(UpCloudError):
     code = "UPCLOUD_FORBIDDEN"
     http_status = 403
 
-    def __init__(self, *, status_code: int | None = 403, error_code: str | None = None) -> None:
-        super().__init__(
-            "Token API tidak punya izin untuk aksi ini.",
-            status_code=status_code,
-            error_code=error_code,
-            detail="Periksa hak akses token di hub.upcloud.com/account/api-tokens.",
-        )
+    def __init__(
+        self,
+        *,
+        status_code: int | None = 403,
+        error_code: str | None = None,
+        zone: str | None = None,
+    ) -> None:
+        """403 tidak selalu soal token.
+
+        Akun trial ditolak UpCloud di sebagian zone dengan
+        `ZONE_FORBIDDEN_IN_TRIAL`. Menyuruh pengguna memeriksa token saat
+        penyebabnya zona hanya membuang waktu.
+        """
+        if error_code == "ZONE_FORBIDDEN_IN_TRIAL" or error_code == "ZONE_FORBIDDEN":
+            tujuan = f"zone {zone}" if zone else "zone ini"
+            pesan = f"UpCloud menolak {tujuan} untuk akun Anda."
+            detail = (
+                "Akun trial hanya bisa membuat VPS di sebagian zone. "
+                "Coba zone lain di daftar wizard, atau upgrade akun di "
+                "hub.upcloud.com untuk memakai semua zone. Ini bukan masalah token API."
+            )
+        else:
+            pesan = "Token API tidak punya izin untuk aksi ini."
+            detail = "Periksa hak akses token di hub.upcloud.com/account/api-tokens."
+        super().__init__(pesan, status_code=status_code, error_code=error_code, detail=detail)
+        self.zone = zone
 
 
 class UpCloudNotFoundError(UpCloudError):
@@ -324,6 +343,24 @@ _PETUNJUK_404 = {
 }
 
 
+def _zona_dari_pesan(message: str | None) -> str | None:
+    """Ambil id zone dari `error_message` UpCloud, mis. "... sg-sin1 is not available ..."."""
+    if not message:
+        return None
+    for bagian in message.replace(".", " ").split():
+        bersih = bagian.replace("-", "")
+        # id zone berbentuk "xx-yyy1" (fi-hel1, sg-sin1, de-fra1).
+        if (
+            bagian.count("-") == 1
+            and len(bersih) >= 5
+            and bersih.isalnum()
+            and bagian.islower()
+            and not bersih.isdigit()
+        ):
+            return bagian
+    return None
+
+
 def _objek_404(error_code: str | None) -> str | None:
     """Nama objek yang tidak ditemukan, dari kode galat UpCloud.
 
@@ -363,7 +400,11 @@ def error_from_response(status_code: int, payload: Any) -> UpCloudError:
     if status_code == 402:
         return UpCloudPaymentError(status_code=status_code, error_code=error_code)
     if status_code == 403:
-        return UpCloudForbiddenError(status_code=status_code, error_code=error_code)
+        return UpCloudForbiddenError(
+            status_code=status_code,
+            error_code=error_code,
+            zone=_zona_dari_pesan(message),
+        )
     if status_code == 404:
         # `error_code` adalah informasi paling berguna: SERVER_NOT_FOUND vs
         # STORAGE_NOT_FOUND vs ZONE_NOT_FOUND. Tanpa ini pengguna hanya melihat

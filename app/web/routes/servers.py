@@ -324,7 +324,7 @@ async def _create_page_context(
         "capacity_error": "",
     }
     try:
-        zones = [zone for zone in await service.list_zones() if zone.public]
+        zones = await service.zona_boleh_dipakai()
         plans = [plan for plan in await service.list_plans() if plan.current_offering]
         # Template disaring mengikuti zona yang sedang dipilih pada formulir
         # (atau zona default). Clone lintas zona menjawab 404 di UpCloud, jadi
@@ -421,7 +421,7 @@ async def _estimate_for_form(service: UpCloudService, form: dict[str, str]):
         )
         # Zone/plan/template divalidasi terhadap data API: tanpa ini, template
         # yang tidak ada tetap menghasilkan angka seolah-olah valid.
-        zones = {zone.id for zone in await service.list_zones() if zone.public}
+        zones = {zone.id for zone in await service.zona_boleh_dipakai()}
         if spec.zone not in zones:
             return None, f"Zone {spec.zone} tidak tersedia di UpCloud saat ini."
         plans = {plan.name for plan in await service.list_plans() if plan.current_offering}
