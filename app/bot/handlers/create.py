@@ -52,34 +52,64 @@ PER_PAGE = 6
 # ---------------------------------------------------------------------------
 # Mulai
 # ---------------------------------------------------------------------------
-@router.message(Command("create"))
-async def cmd_create(message: Message, state: FSMContext, service: UpCloudService) -> None:
+async def _mulai_wizard(
+    message: Message | None,
+    state: FSMContext,
+    service: UpCloudService,
+    *,
+    edit: CallbackQuery | None = None,
+) -> None:
+    """Langkah pertama wizard, dipakai perintah /create dan tombol menu."""
     await state.clear()
     try:
         zones = [zone for zone in await service.list_zones() if zone.public]
         plans = [plan for plan in await service.list_plans() if plan.current_offering]
         templates = await service.list_templates()
     except AppError as error:
-        await message.answer(texts.error_message(error.message, error.detail))
+        await _kirim(edit, message, texts.error_message(error.message, error.detail), None)
         return
 
+    masalah = ""
     if not zones:
-        await message.answer("Tidak ada zone publik yang tersedia dari UpCloud.")
-        return
-    if not plans:
-        await message.answer("Tidak ada plan yang ditawarkan UpCloud.")
-        return
-    if not templates:
-        await message.answer("Tidak ada template OS publik yang tersedia.")
+        masalah = "Tidak ada zone publik yang tersedia dari UpCloud."
+    elif not plans:
+        masalah = "Tidak ada plan yang ditawarkan UpCloud."
+    elif not templates:
+        masalah = "Tidak ada template OS publik yang tersedia dari UpCloud."
+    if masalah:
+        await _kirim(edit, message, masalah, None)
         return
 
     await state.set_state(CreateFlow.zone)
     await state.update_data(page=0, idempotency_key=uuidlib.uuid4().hex)
-    await message.answer(
-        texts.zones_menu(),
-        reply_markup=keyboards.zones(zones, page=0, per_page=PER_PAGE),
-        disable_web_page_preview=True,
-    )
+    await _kirim(edit, message, texts.zones_menu(), keyboards.zones(zones, page=0, per_page=PER_PAGE))
+
+
+async def _kirim(
+    edit: CallbackQuery | None, message: Message | None, teks: str, markup
+) -> None:
+    """Edit pesan lama bila datang dari tombol, kirim baru bila dari perintah."""
+    if edit is not None:
+        await edit_or_send(edit, teks, markup)
+    elif message is not None:
+        await message.answer(teks, reply_markup=markup, disable_web_page_preview=True)
+
+
+@router.message(Command("create"))
+async def cmd_create(message: Message, state: FSMContext, service: UpCloudService) -> None:
+    await _mulai_wizard(message, state, service)
+
+
+@router.callback_query(F.data == "act:create")
+async def cb_create(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+    """Tombol "Buat VPS" pada menu utama.
+
+    Sebelumnya callback ini tidak punya penerima sama sekali: menekan tombol
+    tidak melakukan apa pun (Telegram hanya menampilkan ikon jam lalu
+    menghilang), dan wizard hanya bisa dimulai lewat /create.
+    """
+    await safe_answer(callback)
+    await _mulai_wizard(None, state, service, edit=callback)
 
 
 # ---------------------------------------------------------------------------

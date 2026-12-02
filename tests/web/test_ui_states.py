@@ -29,20 +29,36 @@ def test_tokens_ringkas_dan_konsisten(client) -> None:
         assert px % 4 == 0, f"{name} = {px}px, bukan kelipatan 4px"
 
 
-def test_radius_kecil_dan_tanpa_shadow_dekoratif(client) -> None:
+def test_radius_berlapis_dan_bayangan_terbatas(client) -> None:
+    """Doktrin PiuVps: radius berlapis, bayangan hanya untuk lapisan.
+
+    Sebelumnya token hanya boleh `radius-sm/md` <= 8px tanpa bayangan kartu.
+    Desain PiuVps sengaja memberi kedalaman (panel, sidebar, dialog), jadi
+    batasnya digeser — tetapi tetap dijaga agar tidak jadi "semua kotak".
+    """
     tokens = _tokens(client)
     radii = {
         name: int(value)
         for name, value in re.findall(r"(--radius-[\w-]+):\s*(\d+)px", tokens)
     }
-    assert radii["--radius-sm"] <= 8 and radii["--radius-md"] <= 8
-    # Radius penuh hanya diizinkan untuk badge status, bukan tombol/kartu.
+    assert radii["--radius-sm"] <= 8
+    assert radii["--radius-md"] <= 12
+    assert radii["--radius-lg"] <= 16
+    assert radii["--radius-xl"] <= 24
     assert radii["--radius-pill"] == 999
+
     css = _css(client)
-    pill_users = re.findall(r"\.([\w-]+)\s*\{[^}]*radius-pill", css)
-    assert pill_users == ["badge"], pill_users
+    # Bulat penuh hanya untuk badge status dan nomor langkah, bukan tombol.
+    pill_users = set(re.findall(r"\.([\w-]+)[^{]*\{[^}]*radius-pill", css))
+    assert pill_users <= {"badge", "start-steps"}, pill_users
+
+    # Bayangan hanya tiga tingkat + overlay dialog; tidak ada nama bebas.
     shadow_tokens = set(re.findall(r"(--shadow[\w-]*):", tokens))
-    assert shadow_tokens == {"--shadow-overlay"}  # tidak ada shadow kartu
+    assert shadow_tokens == {"--shadow-overlay", "--shadow-1", "--shadow-2", "--shadow-3"}
+
+    # Gradien merek dibatasi: satu token, dipakai sedikit tempat.
+    grad_pemakai = len(re.findall(r"var\(--brand-grad\)", css))
+    assert grad_pemakai <= 6, f"gradien merek dipakai {grad_pemakai} tempat, terlalu banyak"
     assert as_css_rules(client)
 
 

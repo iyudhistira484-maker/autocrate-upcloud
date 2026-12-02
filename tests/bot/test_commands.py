@@ -8,7 +8,7 @@ import pytest
 @pytest.mark.parametrize(
     "command,expected",
     [
-        ("/start", "Panel UpCloud"),
+        ("/start", "PiuVps"),
         ("/help", "Bantuan"),
         ("/list", "Daftar VPS"),
         ("/balance", "Saldo"),
@@ -38,9 +38,14 @@ async def test_user_asing_ditolak_semua_perintah(harness) -> None:
 
 
 async def test_callback_user_asing_ditolak(harness) -> None:
+    # `act:create` kini punya handler; yang menolak adalah middleware akses,
+    # jadi tidak ada pesan menu yang terkirim — hanya alert penolakan.
     await harness.click("act:create", user_id=999)
-    # Tidak ada pesan dari handler; jawaban callback berupa alert.
-    assert harness.texts() == []
+    assert harness.texts() == ["Akses ditolak. Akun Telegram ini tidak terdaftar sebagai pengguna panel."]
+    from aiogram.fsm.storage.base import StorageKey
+
+    key = StorageKey(bot_id=42, chat_id=111, user_id=111)
+    assert await harness.storage.get_state(key) is None
 
 
 async def test_cancel_membersihkan_state(harness) -> None:

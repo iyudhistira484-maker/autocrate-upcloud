@@ -143,6 +143,46 @@ Tidak ada perubahan skema. Bila Anda memakai **http** (IP:8000): set
 `ALLOW_INSECURE_HTTP=true` dan `SESSION_COOKIE_SECURE=false`. Bila memakai
 **https**: tidak ada yang perlu diubah.
 
+## [1.2.0] — 2026-12-02
+
+Identitas baru **PiuVps**, dua bug tombol yang membuat aplikasi terasa rusak,
+dan bot yang jauh lebih lengkap. **Disarankan update.**
+
+### Diperbaiki
+
+- **Tombol "Buat VPS" di bot tidak melakukan apa pun.** Callback `act:create`
+  dipancarkan tanpa satu pun handler yang menanganinya: menekan tombol hanya
+  memunculkan ikon jam lalu menghilang, tanpa galat di log. Wizard hanya bisa
+  dimulai lewat `/create`. Kini tombol dan perintah memakai satu jalur yang sama
+  (`_mulai_wizard`), dengan 6 tes penjaga yang menekan setiap tombol menu.
+- **Dashboard terasa "tidak bisa diklik" saat belum ada akun.** Semua menu
+  mengembalikan `303 /accounts` berulang tanpa penjelasan. Sekarang halaman Akun
+  punya blok **"Mulai di sini"** bernomor dengan tautan membuat token UpCloud,
+  formulir diberi jangkar `#tambah`, menu yang belum berguna disembunyikan, dan
+  sidebar menampilkan tombol **Tambah akun UpCloud**.
+- **Perintah bot yang salah ketik dibalas diam.** `/lst` tidak menghasilkan apa
+  pun sehingga bot terlihat mati. Kini dijawab dengan petunjuk + menu.
+- `scripts/bump_version.py` tidak menyinkronkan `ARG APP_VERSION` di `Dockerfile`
+  (sejak diperbaiki di 1.1.3, kini dijaga tes).
+
+### Ditambahkan
+
+- **Identitas PiuVps**: logo SVG (dua tumpuk server, ungu–teal), favicon,
+  tipografi merek, judul dan tema browser.
+- **Bot**: banner anime pada `/start` dan `/help`, caption menu, dan tombol
+  **Bantuan** pada menu utama. Bila berkas banner tidak ada, bot tetap bekerja
+  (jatuh ke teks) — dijaga tes.
+- **Desain dashboard**: token warna baru (indigo-violet + gradien merek),
+  radius berlapis (`sm/md/lg/xl`), tiga tingkat bayangan, sorotan merek di
+  sidebar, panel berlapis, dan navigasi dengan indikator aktif. Doktrin desain di
+  `docs/DESIGN.md` diperbarui agar tetap anti dekorasi: gradien merek dibatasi
+  pemakaiannya dan dijaga tes.
+
+### Catatan upgrade dari 1.1.x
+
+Tidak ada perubahan skema maupun `.env`. Nama paket dan image tetap
+`autocrate-upcloud`; hanya tampilan yang berganti nama menjadi PiuVps.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot

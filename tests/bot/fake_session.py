@@ -31,12 +31,26 @@ class RecordingSession(BaseSession):
         return [type(call).__name__ for call in self.calls]
 
     def texts(self) -> list[str]:
+        """Teks semua pesan keluar, termasuk caption `SendPhoto`."""
         result: list[str] = []
         for call in self.calls:
             text = getattr(call, "text", None)
+            if not isinstance(text, str):
+                text = getattr(call, "caption", None)  # SendPhoto
             if isinstance(text, str):
                 result.append(text)
         return result
+
+    def photos(self) -> list[str]:
+        """Nama berkas foto yang dikirim (banner bot)."""
+        nama: list[str] = []
+        for call in self.calls:
+            if type(call).__name__ != "SendPhoto":
+                continue
+            foto = getattr(call, "photo", None)
+            path = getattr(foto, "path", None)
+            nama.append(str(path) if path is not None else "")
+        return nama
 
     def markup_of_last(self) -> Any:
         for call in reversed(self.calls):
@@ -62,6 +76,14 @@ class RecordingSession(BaseSession):
 
     def _default_result(self, bot: Bot, method: TelegramMethod[Any]) -> Any:
         name = type(method).__name__
+        if name == "SendPhoto":
+            return Message(
+                message_id=self.message_id,
+                date=datetime.now(tz=timezone.utc),
+                chat=Chat(id=DEFAULT_CHAT, type="private"),
+                from_user=getattr(bot, "_me", DEFAULT_USER),
+                caption=getattr(method, "caption", "") or "",
+            ).as_(bot)
         if name in {"SendMessage", "EditMessageText", "SendDocument"}:
             return Message(
                 message_id=self.message_id,

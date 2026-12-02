@@ -292,9 +292,22 @@ def page_context(
             ]
         except Exception:  # pragma: no cover - DB belum siap
             accounts = []
+    # Belum ada akun sama sekali (multi-akun aktif, DB kosong).
+    #
+    # Keadaan ini dulu hanya terlihat sebagai 303 berulang ke /accounts tanpa
+    # penjelasan, sehingga menu terasa "tidak bisa diklik". Middleware sudah
+    # mengalihkan ke /accounts; yang kurang adalah memberi tahu pengguna apa
+    # yang harus dilakukan, dan menyembunyikan menu yang belum bisa dipakai.
+    butuh_akun = bool(
+        active is not None and active.multi and not active.slug
+    ) or bool(
+        getattr(request.state, "account_error", None)
+        and "tidak ada akun" in str(request.state.account_error)
+    )
     return PageContext(
         settings=get_settings(request),
         active_nav=active_nav,
+        butuh_akun=butuh_akun,
         csrf_token=ensure_csrf_token(request),
         flashes=pop_flashes(request),
         admin_user=current_user(request),

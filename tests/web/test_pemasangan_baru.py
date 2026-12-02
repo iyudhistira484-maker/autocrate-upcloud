@@ -84,3 +84,43 @@ def test_pemasangan_baru_mendarat_di_halaman_akun(http_settings: Settings, web_s
         assert halaman_utama.headers["location"] == "/accounts"
         # Halaman Akun sendiri jangan ikut dialihkan (putaran tak berujung).
         assert client.get("/accounts").status_code == 200
+
+
+def test_halaman_akun_menjelaskan_langkah_berikutnya(
+    http_settings: Settings, web_service, web_db
+) -> None:
+    """Pengguna yang mendarat di /accounts harus tahu apa yang harus dilakukan.
+
+    Sebelumnya halaman itu hanya berisi tabel kosong + formulir jauh di bawah,
+    sehingga menu yang terus mengalihkan ke sini terbaca seperti "tidak bisa
+    diklik". Sekarang ada blok penjelasan bernomor dan tautan langsung ke
+    formulir.
+    """
+    app = build_web_app(http_settings, service=web_service, db=web_db)
+    with TestClient(app, base_url="http://testserver", follow_redirects=False) as client:
+        token = _csrf(client.get("/login").text)
+        client.post("/login", data={"username": "admin", "password": PASSWORD,
+                                    "csrf_token": token, "next_path": "/"})
+        html = client.get("/accounts").text
+
+    assert "Mulai di sini" in html
+    assert "hub.upcloud.com" in html, "tidak ada tautan membuat token"
+    assert 'id="tambah"' in html, "formulir tidak punya jangkar untuk ditautkan"
+    assert "/accounts#tambah" in html, "tidak ada tautan langsung ke formulir"
+
+
+def test_menu_yang_belum_berguna_disembunyikan_saat_belum_ada_akun(
+    http_settings: Settings, web_service, web_db
+) -> None:
+    """Menu Server/Preset/Log/Pengaturan hanya menghasilkan 303 ke /accounts."""
+    app = build_web_app(http_settings, service=web_service, db=web_db)
+    with TestClient(app, base_url="http://testserver", follow_redirects=False) as client:
+        token = _csrf(client.get("/login").text)
+        client.post("/login", data={"username": "admin", "password": PASSWORD,
+                                    "csrf_token": token, "next_path": "/"})
+        html = client.get("/accounts").text
+
+    assert 'href="/presets"' not in html
+    assert 'href="/settings"' not in html
+    # Jalan keluar tetap terlihat.
+    assert "/accounts#tambah" in html

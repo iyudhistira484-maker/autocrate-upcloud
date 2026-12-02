@@ -37,8 +37,10 @@ def main_menu(*, dry_run: bool, multi_account: bool = False) -> InlineKeyboardMa
         [("Buat VPS", f"{CB}:create"), ("Daftar VPS", f"{CB}:list")],
         [("Saldo", f"{CB}:balance"), ("Preset", f"{CB}:presets")],
     ]
+    baris_akhir = [("Bantuan", f"{CB}:help")]
     if multi_account:
-        rows.append([("Akun", "act:accounts")])
+        baris_akhir.append(("Akun", "act:accounts"))
+    rows.append(baris_akhir)
     return _pair(rows)
 
 

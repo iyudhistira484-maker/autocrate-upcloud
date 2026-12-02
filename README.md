@@ -1,13 +1,16 @@
-# autocrate-upcloud
+# PiuVps
 
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **v1.0.0** — siap dipakai. Arsitektur, client UpCloud + service layer,
+> Nama produk di antarmuka adalah **PiuVps**; nama paket, image, dan repo tetap
+> `autocrate-upcloud` agar pemasangan yang sudah berjalan tidak perlu diubah.
+
+> Status: **v1.2.0** — siap dipakai. Arsitektur, client UpCloud + service layer,
 > bot Telegram, dashboard web, **multi-akun UpCloud** (Tahap 1–6), Docker
 > Compose, panduan instalasi Ubuntu, panduan upgrade, troubleshooting, serta CI
 > GitHub Actions (tes, build image + probe container, validasi berkas deploy) dan
-> workflow rilis (image GHCR + GitHub Release). **575 test** tanpa jaringan,
+> workflow rilis (image GHCR + GitHub Release). **591 test** tanpa jaringan,
 > `ruff` bersih, lisensi MIT.
 >
 > Batasan: belum diuji terhadap akun UpCloud **nyata** (semua tes memakai API

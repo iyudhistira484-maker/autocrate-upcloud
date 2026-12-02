@@ -6,19 +6,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>{% block title %}Dashboard{% endblock %} · autocrate-upcloud</title>
+  <title>{% block title %}Dashboard{% endblock %} · PiuVps</title>
   {# Skrip terpisah (bukan inline) karena CSP: script-src 'self'. #}
   <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/css/tokens.css">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#12131a">
   {% block head %}{% endblock %}
 </head>
 <body>
 <a class="skip-link" href="#main-content">Lewati ke konten</a>
 <div class="shell">
   <aside class="sidebar" aria-label="Navigasi utama">
-    <a class="brand" href="{{ url_for('/') }}">autocrate<small>upcloud</small></a>
+    <a class="brand" href="{{ url_for('/') }}" aria-label="PiuVps, ke dashboard">
+      <img class="brand-mark" src="/static/logo.svg" alt="" width="34" height="34" decoding="async">
+      <span class="brand-text"><strong>Piu</strong><span>Vps</span></span>
+    </a>
     {% if multi_account and accounts %}
     {# Pemilih akun: setiap halaman tetap menyebut akunnya di URL. #}
     <form class="account-picker" method="get" action="{{ url_for('/') }}" data-account-picker>
@@ -32,12 +36,17 @@
     </form>
     {% endif %}
     <nav class="nav">
+      {% if not butuh_akun %}
       <a href="{{ url_for('/') }}" {% if active_nav == 'servers' %}aria-current="page"{% endif %}>{{ icon('server') }}<span>Server</span></a>
       <a href="{{ url_for('/presets') }}" {% if active_nav == 'presets' %}aria-current="page"{% endif %}>{{ icon('template') }}<span>Preset</span></a>
       <a href="{{ url_for('/logs') }}" {% if active_nav == 'logs' %}aria-current="page"{% endif %}>{{ icon('log') }}<span>Log</span></a>
       <a href="{{ url_for('/settings') }}" {% if active_nav == 'settings' %}aria-current="page"{% endif %}>{{ icon('settings') }}<span>Pengaturan</span></a>
+      {% endif %}
       {% if registry_ready %}<a href="/accounts" {% if active_nav == 'accounts' %}aria-current="page"{% endif %}>{{ icon('server') }}<span>Akun</span></a>{% endif %}
     </nav>
+    {% if butuh_akun %}
+    <a class="nav-cta" href="/accounts#tambah">{{ icon('plus', 16) }}<span>Tambah akun UpCloud</span></a>
+    {% endif %}
     <div class="sidebar-foot">
       {% if account and multi_account %}<span>Akun: <strong>{{ account.label }}</strong></span>{% endif %}
       {% if dry_run %}{{ dry_run_badge() }}{% endif %}
@@ -63,10 +72,12 @@
     </header>
 
     <nav class="mobile-nav" aria-label="Navigasi utama (mobile)">
+      {% if not butuh_akun %}
       <a href="{{ url_for('/') }}" {% if active_nav == 'servers' %}aria-current="page"{% endif %}>Server</a>
       <a href="{{ url_for('/presets') }}" {% if active_nav == 'presets' %}aria-current="page"{% endif %}>Preset</a>
       <a href="{{ url_for('/logs') }}" {% if active_nav == 'logs' %}aria-current="page"{% endif %}>Log</a>
       <a href="{{ url_for('/settings') }}" {% if active_nav == 'settings' %}aria-current="page"{% endif %}>Pengaturan</a>
+      {% endif %}
       {% if registry_ready %}<a href="/accounts" {% if active_nav == 'accounts' %}aria-current="page"{% endif %}>Akun</a>{% endif %}
     </nav>
     {% if dry_run %}

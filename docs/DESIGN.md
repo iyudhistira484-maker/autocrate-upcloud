@@ -11,24 +11,31 @@ bukan perkiraan.
 
 ## 1. Prinsip
 
-1. **Tenang dan netral.** Latar netral hangat, satu aksen saja (indigo tua).
-   Warna status hanya untuk status, selalu disertai teks.
+1. **Tenang dan netral.** Latar netral sejuk, satu aksen saja (indigo-violet
+   PiuVps), ditambah satu gradien merek yang dipakai **hanya** pada identitas:
+   logo, kata "Vps", garis atas blok ajakan, dan sorotan sidebar. Warna status
+   hanya untuk status, selalu disertai teks.
 2. **Padat tapi lapang.** Tabel adalah wujud utama data. Baris 44px di desktop,
    kontrol 36px, jarak antar-blok 16/24px.
 3. **Angka bisa dibandingkan.** Semua angka pakai `font-variant-numeric:
    tabular-nums`, rata kanan. Hostname, IP, UUID, dan biaya pakai IBM Plex Mono.
-4. **Tidak ada hiasan.** Tanpa gradien, glassmorphism, glow, blob, bayangan
-   dekoratif, animasi masuk, atau kartu untuk segala hal.
+4. **Kedalaman tanpa hiasan.** Bayangan berlapis (`--shadow-1/2/3`) dipakai
+   pada panel, sidebar, dan tombol utama untuk memisahkan lapisan — bukan untuk
+   membuat kartu melayang. Tetap tanpa glassmorphism, blob, animasi masuk, atau
+   kartu untuk segala hal.
 5. **Kejelasan mengalahkan estetika.** Setiap error menyebut penyebab dan cara
    memperbaiki. Setiap loading punya bentuk dan teks.
 
 ### Yang dilarang (checklist review Tahap 5)
 
-- [ ] gradien, glassmorphism, glow, blob dekoratif
+- [ ] gradien **selain** `--brand-grad` (dan `--brand-grad` hanya di logo,
+      kata "Vps", garis atas `.callout-start`, serta sorotan sidebar)
+- [ ] glassmorphism, glow, blob dekoratif
 - [ ] hero/marketing copy, slogan
 - [ ] emoji sebagai ikon
 - [ ] stat card besar, grafik, data palsu
-- [ ] radius besar / bentuk pil di mana-mana
+- [ ] `--radius-pill` di luar badge dan langkah bernomor
+- [ ] `--radius-xl` di luar dialog
 - [ ] membungkus semua hal dalam kartu
 - [ ] animasi masuk, hover yang mengambang
 - [ ] tampilan default Tailwind/shadcn (warna `slate`, radius `rounded-lg`,
@@ -168,11 +175,18 @@ Aturan:
 
 | Token | Nilai | Catatan |
 |---|---|---|
-| `--radius-sm` | 4px | input, tombol, badge |
-| `--radius-md` | 6px | panel, tabel, dialog |
-| `--radius-pill` | 999px | **hanya** badge status; tidak untuk tombol |
+| `--radius-sm` | 6px | input, tombol, badge, item navigasi |
+| `--radius-md` | 10px | grup kontrol, kotak kecil |
+| `--radius-lg` | 14px | panel, tabel, blok ajakan |
+| `--radius-xl` | 20px | dialog |
+| `--radius-pill` | 999px | badge status + nomor langkah `.start-steps` |
 | `--border-width` | 1px | semua garis; border tabel hanya horizontal |
-| `--shadow-overlay` | `0 8px 24px rgb(0 0 0 / 0.12)` | **hanya** dialog & dropdown |
+| `--shadow-overlay` | `0 8px 24px rgb(0 0 0 / 0.12)` | dialog & dropdown |
+| `--shadow-1` | 2 lapis sangat tipis | panel, tombol utama |
+| `--shadow-2` | 2 lapis sedang | sidebar ajakan, blok ajakan |
+| `--shadow-3` | 2 lapis dalam + kontak | dialog besar |
+| `--halo` | gradien radial 18% | satu sorotan di atas sidebar |
+| `--brand-grad` | `135deg` ungu → teal | **hanya** identitas merek |
 | `--focus-ring` | `0 0 0 2px var(--surface), 0 0 0 4px var(--accent)` | fokus keyboard, offset 2px |
 | `--duration-fast` | 120ms | transisi warna/border |
 | `--ease` | `cubic-bezier(.2,0,0,1)` | tidak ada animasi masuk |

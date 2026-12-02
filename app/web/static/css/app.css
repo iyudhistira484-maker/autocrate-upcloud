@@ -161,16 +161,21 @@ samp,
   padding: var(--space-5) var(--space-4);
   background: var(--surface-sunken);
   border-right: var(--border-width) solid var(--border);
+  /* Sorotan merek: satu berkas cahaya di atas, bukan gradien penuh. */
+  background-image: var(--halo);
+  background-repeat: no-repeat;
+  background-size: 100% 220px;
 }
 
 .brand {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--text);
-  font-size: var(--text-base);
+  font-size: 1.0625rem;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
   text-decoration: none;
 }
 
@@ -178,10 +183,58 @@ samp,
   text-decoration: none;
 }
 
-.brand small {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 400;
+.brand-mark {
+  flex: none;
+  border-radius: 9px;
+  box-shadow: var(--shadow-1);
+}
+
+/* "Piu" pekat, "Vps" memakai gradien merek — dua kata, satu tanda. */
+.brand-text {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.brand-text strong {
+  font-weight: 600;
+}
+
+.brand-text span {
+  font-weight: 500;
+  background: var(--brand-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.brand-login {
+  justify-content: center;
+  margin-bottom: var(--space-4);
+  font-size: 1.5rem;
+}
+
+/* Ajakan bertindak di sidebar saat akun belum ada. */
+.nav-cta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-solid);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-2);
+}
+
+.nav-cta:hover {
+  background: var(--accent-solid-hover);
+  text-decoration: none;
+}
+
+.nav-cta .icon {
+  flex: none;
 }
 
 .nav {
@@ -197,20 +250,34 @@ samp,
   min-height: var(--control-height);
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
-  color: var(--text);
+  color: var(--text-muted);
   text-decoration: none;
-  border-left: 2px solid transparent;
+  font-weight: 500;
+  transition: background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.nav a .icon {
+  flex: none;
+  opacity: 0.75;
 }
 
 .nav a:hover {
   background: var(--surface-hover);
+  color: var(--text);
   text-decoration: none;
 }
 
 .nav a[aria-current="page"] {
   background: var(--surface-selected);
-  border-left-color: var(--accent);
+  color: var(--text);
   font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.nav a[aria-current="page"] .icon {
+  opacity: 1;
+  color: var(--accent);
 }
 
 .sidebar-foot {
@@ -355,6 +422,7 @@ samp,
   background: var(--accent-solid);
   border-color: var(--accent-solid);
   color: var(--on-accent);
+  box-shadow: var(--shadow-1);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -680,8 +748,77 @@ samp,
 .panel {
   background: var(--surface);
   border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
   overflow: hidden;
+}
+
+.panel-anchor {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+/* Blok ajakan awal: satu-satunya tempat memakai gradien merek sebagai latar. */
+.callout-start {
+  position: relative;
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--accent-soft-border);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow: hidden;
+}
+
+.callout-start::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--brand-grad);
+}
+
+.callout-start h2 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.callout-start p {
+  max-width: 72ch;
+}
+
+.start-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  counter-reset: langkah;
+}
+
+.start-steps li {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  max-width: 78ch;
+}
+
+.start-steps li::before {
+  counter-increment: langkah;
+  content: counter(langkah);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-solid);
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .panel-head {

@@ -14,6 +14,23 @@
 
 {{ flash_list(flashes) }}
 
+{% if butuh_akun %}
+<section class="callout callout-start" aria-labelledby="mulai-heading">
+  <h2 id="mulai-heading">Mulai di sini: tambahkan akun pertama</h2>
+  <p>
+    Aplikasi ini belum bisa menampilkan daftar VPS karena belum ada akun UpCloud.
+    Menu lain baru terbuka setelah akun pertama ditambahkan — bukan karena rusak,
+    tetapi karena semua data berasal dari akun tersebut.
+  </p>
+  <ol class="start-steps">
+    <li>Buka <a href="https://hub.upcloud.com/account/api" target="_blank" rel="noopener noreferrer">UpCloud Hub → API access</a>, buat token baru bila belum ada.</li>
+    <li>Isi formulir <strong>Tambah akun</strong> di bawah: nama bebas, slug bebas (mis. <code>utama</code>), lalu tempel tokennya.</li>
+    <li>Centang <strong>Jadikan akun bawaan</strong>, lalu simpan. Token diuji saat disimpan.</li>
+  </ol>
+  <p class="hint">Token tidak akan bisa dilihat lagi setelah disimpan — simpan salinannya di pengelola sandi.</p>
+</section>
+{% endif %}
+
 {% if multi_account_disabled %}
 <section class="panel" aria-labelledby="akun-mati-heading">
   <h2 id="akun-mati-heading">Multi-akun belum diaktifkan</h2>
@@ -111,11 +128,11 @@
     </table>
   </div>
   {% else %}
-  <p class="empty">Belum ada akun. Tambahkan akun pertama lewat formulir di bawah.</p>
+  <p class="empty">Belum ada akun terdaftar.</p>
   {% endif %}
 </section>
 
-<section class="panel" aria-labelledby="tambah-akun-heading">
+<section class="panel panel-anchor" id="tambah" aria-labelledby="tambah-akun-heading">
   <h2 id="tambah-akun-heading">Tambah akun</h2>
   <p class="hint">Token dibuat di UpCloud Hub → API access. Token hanya dikirim sekali dan langsung dienkripsi; nilai lama tidak bisa dilihat lagi.</p>
   <form method="post" action="/accounts" class="form-grid" novalidate>
