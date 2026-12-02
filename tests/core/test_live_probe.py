@@ -112,3 +112,35 @@ def test_penanda_gagal_membuat_exit_code_non_nol(probe_module) -> None:
     laporan = probe_module.Laporan(waktu="uji")
     laporan.tambah("harga", "0", False)
     assert laporan.gagal and laporan.gagal[0].nama == "harga"
+
+
+# ---------------------------------------------------------------------------
+# `--ringkas`: aman ditempel ke chat (tanpa nilai apa pun)
+# ---------------------------------------------------------------------------
+def test_ringkas_tidak_memuat_nilai_hanya_nama_dan_status(probe_module, capsys) -> None:
+    laporan = probe_module.Laporan(waktu="2026-01-01 00:00 UTC")
+    laporan.tambah("jumlah server di akun", 7, True)
+    laporan.tambah("estimasi biaya server contoh (per bulan)", "12,34 USD", True)
+    laporan.tambah("detail server: hostname / IP / disk", "ada / ada / 25 GB", True)
+    laporan.tambah("harga per core", "0,0070", False)
+
+    probe_module._cetak_ringkas(laporan)
+    keluaran = capsys.readouterr().out
+
+    # Nama pemeriksaan dan status ADA (itu gunanya ringkasan).
+    assert "jumlah server di akun" in keluaran
+    assert "CEK harga per core" in keluaran
+    assert "3/4 sesuai harapan" in keluaran
+
+    # Nilai TIDAK boleh ada sama sekali.
+    for nilai in ("7", "12,34", "USD", "25 GB", "0,0070"):
+        assert nilai not in keluaran, f"nilai {nilai!r} bocor ke ringkasan"
+
+
+def test_ringkas_tanpa_temuan_gagal_tidak_menyuruh_cek(probe_module, capsys) -> None:
+    laporan = probe_module.Laporan(waktu="uji")
+    laporan.tambah("zona terbaca", 4, True)
+    probe_module._cetak_ringkas(laporan)
+    keluaran = capsys.readouterr().out
+    assert "perlu dicek" not in keluaran
+    assert "1/1 sesuai harapan" in keluaran
