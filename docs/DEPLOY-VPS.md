@@ -97,23 +97,69 @@ docker compose run --rm web python -m app.core.cli check-config
 Harus berakhir `Tidak ada masalah konfigurasi yang terdeteksi.`
 Kalau ada `belum diisi (masih contoh)`, berarti ada baris yang terlewat.
 
-### 3. Buka port 8000 (khusus jalur coba)
+### 3. Buka akses
 
-Secara bawaan aplikasi hanya mendengarkan di `127.0.0.1`. Untuk mencoba dari
-komputer Anda:
+Secara bawaan aplikasi hanya mendengarkan di `127.0.0.1`, jadi belum bisa
+dibuka dari komputer Anda. Ada dua cara — **coba dulu yang pertama**, karena
+tidak menyentuh firewall sama sekali:
+
+**Cara 3a — SSH tunnel (paling aman, tanpa buka port).**
+
+Jalankan di **komputer Anda**, bukan di VPS:
+
+```bash
+ssh -N -L 8000:127.0.0.1:8000 root@IP_VPS
+```
+
+Biarkan terminal itu terbuka, lalu buka `http://localhost:8000`. Tidak perlu
+mengubah `docker-compose.yml`, tidak perlu mengurus firewall. Untuk cara ini
+`.env` dibuat dengan `--domain http://localhost:8000`.
+
+Bila muncul `Permission denied (publickey)`: itu artinya langkah ini
+**dijalankan di dalam VPS**, bukan di laptop. Keluar dulu (`exit`), lalu
+jalankan dari terminal komputer Anda sendiri.
+
+**Cara 3b — buka port 8000 ke jaringan.**
 
 ```bash
 sed -i 's|"127.0.0.1:8000:8000"|"8000:8000"|' docker-compose.yml
 ```
 
-Lalu **batasi akses** dengan firewall ke IP Anda saja:
+Lalu buka port itu di **semua lapisan firewall** yang ada. Jangan berhenti di
+`ufw` saja: banyak image cloud (Oracle, AWS, GCP) memakai aturan `iptables`
+bawaan yang **menolak lebih dulu**, sehingga `ufw allow` tidak berpengaruh.
 
 ```bash
-apt install -y ufw
+# 1) apakah aturannya sudah ada? (tidak akan menjalankan apa pun bila ada)
+iptables -C INPUT -p tcp --dport 8000 -j ACCEPT 2>/dev/null \
+  && echo "sudah ada, tidak perlu ditambah" \
+  || iptables -I INPUT 1 -p tcp --dport 8000 -j ACCEPT
+
+# 2) simpan agar tetap ada setelah reboot
+iptables-save > /etc/iptables/rules.v4
+apt install -y iptables-persistent
+```
+
+Sisipkan di **posisi 1** — cukup aman untuk satu port layanan, dan menghindari
+menebak nomor baris `REJECT`. Perintah di atas idempoten: dijalankan dua kali
+tidak membuat aturan ganda.
+
+> **Jangan mengetik `N` apa adanya.** `iptables -I INPUT N …` dengan huruf `N`
+> akan gagal dengan `Invalid rule number 'N'`. Itu placeholder, bukan perintah.
+
+Kalau memakai `ufw` (Debian/Ubuntu polos), cukup:
+
+```bash
 ufw allow from IP_RUMAH_ANDA to any port 8000 proto tcp
 ufw allow 22/tcp
 ufw enable
 ```
+
+Terakhir, buka juga di **firewall tingkat cloud** (bukan di dalam VPS):
+Oracle Cloud → *Primary VNIC* → *Security Lists* → *Add Ingress Rule*
+(source IP Anda, TCP, port 8000). AWS → *Security Group*. GCP → *VPC firewall*.
+
+Batasi `source` ke IP Anda, jangan `0.0.0.0/0`, selama masih memakai http.
 
 ### 4. Nyalakan
 
