@@ -9,7 +9,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot import keyboards, texts
+from app.bot import assets, keyboards, texts
 from app.bot.helpers import edit_or_send, safe_answer
 from app.core.errors import AppError
 from app.upcloud.service import UpCloudService
@@ -24,12 +24,30 @@ async def show_home(
     message: Message | None = None,
     service: UpCloudService,
     multi_account: bool = False,
+    dengan_banner: bool = False,
 ) -> None:
-    text = texts.WELCOME
+    """Tampilkan menu utama.
+
+    `dengan_banner=True` dipakai `/start`: satu banner anime + caption pendek.
+    Navigasi antar-menu tetap memakai pesan teks agar tidak mengirim foto
+    berulang setiap kali pengguna menekan "Menu".
+    """
     notice = texts.dry_run_notice(service.is_dry_run())
+    markup = keyboards.main_menu(dry_run=service.is_dry_run(), multi_account=multi_account)
+
+    if dengan_banner and message is not None:
+        foto = assets.banner(assets.WELCOME_BANNER)
+        if foto is not None:
+            caption = texts.WELCOME_CAPTION
+            if notice:
+                # Peringatan DRY_RUN tetap terlihat, cukup diringkas ke caption.
+                caption = f"{caption}\n\n{notice}"
+            await message.answer_photo(foto, caption=caption, reply_markup=markup)
+            return
+
+    text = texts.WELCOME
     if notice:
         text = f"{text}\n\n{notice}"
-    markup = keyboards.main_menu(dry_run=service.is_dry_run(), multi_account=multi_account)
     if edit is not None:
         await edit_or_send(edit, text, markup)
     elif message is not None:
@@ -45,13 +63,42 @@ async def cmd_start(
 ) -> None:
     await state.clear()
     await show_home(
-        message=message, service=service, multi_account=getattr(bot_account, "account_id", 0) > 0
+        message=message,
+        service=service,
+        multi_account=getattr(bot_account, "account_id", 0) > 0,
+        dengan_banner=True,
     )
 
 
 @router.message(Command("help"))
 async def cmd_help(message: Message, service: UpCloudService) -> None:
+    foto = assets.banner(assets.HELP_BANNER)
+    if foto is not None:
+        await message.answer_photo(foto, caption=texts.HELP)
+        return
     await message.answer(texts.HELP, disable_web_page_preview=True)
+
+
+@router.callback_query(F.data == "act:help")
+async def cb_help(callback: CallbackQuery) -> None:
+    """Tombol "Bantuan" pada menu utama."""
+    await safe_answer(callback)
+    await edit_or_send(callback, texts.HELP, keyboards.main_menu(dry_run=False))
+
+
+@router.message(F.text.startswith("/"))
+async def cmd_tidak_dikenal(message: Message) -> None:
+    """Perintah yang tidak dikenal dijawab, bukan didiamkan.
+
+    Tanpa handler ini, salah ketik seperti `/lst` tidak menghasilkan apa pun
+    sama sekali — pengguna wajar mengira bot mati. Handler ditaruh paling akhir
+    di router terakhir, jadi perintah yang sah tetap ditangani lebih dulu.
+    """
+    await message.answer(
+        "Perintah itu tidak dikenal. Ketik /help untuk daftar perintah, "
+        "atau gunakan tombol pada menu.",
+        reply_markup=keyboards.main_menu(dry_run=False),
+    )
 
 
 @router.callback_query(F.data == "act:home")

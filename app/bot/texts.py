@@ -16,14 +16,22 @@ from app.upcloud.models import AccountInfo, ServerDetail, ServerSummary
 from app.upcloud.service import CostEstimate
 
 WELCOME = (
-    "Panel UpCloud.\n"
-    "Perintah tersedia:\n"
-    "/create  buat VPS baru\n"
-    "/list    daftar VPS\n"
-    "/balance saldo akun\n"
-    "/presets preset konfigurasi\n"
-    "/akun    pilih akun UpCloud\n"
-    "/help    bantuan"
+    "<b>PiuVps</b>\n"
+    "Panel VPS UpCloud lewat chat.\n\n"
+    "Pilih dari menu di bawah, atau ketik perintah:\n"
+    "<code>/create</code>  buat VPS baru\n"
+    "<code>/list</code>    daftar &amp; kelola VPS\n"
+    "<code>/balance</code> ringkasan akun\n"
+    "<code>/presets</code> buat cepat dari preset\n"
+    "<code>/akun</code>    ganti akun UpCloud\n"
+    "<code>/help</code>    panduan lengkap"
+)
+
+# Caption `/start`: lebih pendek karena ditemani banner.
+WELCOME_CAPTION = (
+    "<b>PiuVps</b> · panel VPS UpCloud\n\n"
+    "Semua dari chat: buat, pantau, dan hapus VPS.\n"
+    "Pilih tombol di bawah untuk mulai."
 )
 
 HELP = (

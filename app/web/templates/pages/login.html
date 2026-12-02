@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Masuk · autocrate-upcloud</title>
+  <title>Masuk · PiuVps</title>
   <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/css/tokens.css">
   <link rel="stylesheet" href="/static/css/app.css">
@@ -14,7 +14,10 @@
 <body>
 <main class="login-wrap" id="main-content">
   <form class="login-card" method="post" action="/login">
-    <p class="brand">autocrate<small>upcloud</small></p>
+    <div class="brand brand-login">
+      <img class="brand-mark" src="/static/logo.svg" alt="" width="44" height="44" decoding="async">
+      <span class="brand-text"><strong>Piu</strong><span>Vps</span></span>
+    </div>
     <h1>Masuk ke dashboard</h1>
     {{ flash_list(flashes) }}
     {% if error %}

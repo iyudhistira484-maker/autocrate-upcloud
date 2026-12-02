@@ -8,29 +8,45 @@
   color-scheme: light;
 
   /* Permukaan ---------------------------------------------------------- */
-  --bg: #f7f7f5;
+  --bg: #f6f6fa;
   --surface: #ffffff;
-  --surface-sunken: #efefec;
-  --surface-hover: #f2f2ef;
-  --surface-selected: #f0f2fb;
+  --surface-sunken: #eeeef4;
+  --surface-hover: #f3f3f8;
+  --surface-selected: #f0efff;
 
   /* Garis --------------------------------------------------------------- */
-  --border: #dbdbd5;
-  --border-strong: #8a8d85;
+  --border: #e2e2ea;
+  --border-strong: #8f8fa3;
 
   /* Teks ---------------------------------------------------------------- */
-  --text: #1b1c1a;
-  --text-muted: #5a5d56;
-  --text-subtle: #676a62;
+  --text: #17181f;
+  --text-muted: #565a6b;
+  --text-subtle: #686c7d;
 
   /* Aksen (satu-satunya warna non-status) -------------------------------- */
-  --accent: #3b49be;
-  --accent-solid: #3b49be;
-  --accent-solid-hover: #2f3b9c;
-  --accent-solid-active: #28328a;
-  --accent-soft: #eef0fc;
-  --accent-soft-border: #dde1f8;
+  --accent: #4f3bd6;
+  --accent-solid: #4f3bd6;
+  --accent-solid-hover: #4130b8;
+  --accent-solid-active: #352796;
+  --accent-soft: #f1efff;
+  --accent-soft-border: #ded8fb;
   --on-accent: #ffffff;
+
+  /* Merek PiuVps: dua ujung gradien untuk logo, tautan aktif, dan sorotan.
+     Dipakai hemat — hanya pada elemen identitas, bukan seluruh antarmuka. */
+  --brand-a: #7c6bff;
+  --brand-b: #2dd4bf;
+  --brand-grad: linear-gradient(135deg, var(--brand-a), var(--brand-b));
+
+  /* Bayangan berlapis: satu bayangan lembut + satu garis kontak. Memberi
+     kedalaman tanpa efek "kartu melayang" yang berlebihan. */
+  --shadow-1: 0 1px 2px rgb(16 18 28 / 0.05), 0 1px 1px rgb(16 18 28 / 0.04);
+  --shadow-2: 0 1px 3px rgb(16 18 28 / 0.06), 0 8px 20px -12px rgb(16 18 28 / 0.18);
+  --shadow-3: 0 24px 48px -24px rgb(16 18 28 / 0.28), 0 2px 6px rgb(16 18 28 / 0.06);
+  --halo: radial-gradient(60% 60% at 50% 0%, rgb(124 107 255 / 0.18), transparent 70%);
+
+  /* Permukaan halus untuk header panel dan baris terpilih. */
+  --surface-raise: linear-gradient(180deg, #ffffff, #fbfbfd);
 
   /* Status -------------------------------------------------------------- */
   --success-fg: #1f6b45;
@@ -49,13 +65,13 @@
   --danger-solid-active: #7c1e15;
   --on-danger: #ffffff;
 
-  --info-fg: #2f3b9c;
-  --info-bg: #eef0fc;
-  --info-border: #dde1f8;
+  --info-fg: #3b32a8;
+  --info-bg: #f1efff;
+  --info-border: #ded8fb;
 
-  --neutral-fg: #5a5d56;
-  --neutral-bg: #efefec;
-  --neutral-border: #dbdbd5;
+  --neutral-fg: #565a6b;
+  --neutral-bg: #eeeef4;
+  --neutral-border: #e2e2ea;
 
   /* Tipografi ----------------------------------------------------------- */
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -81,8 +97,10 @@
   --space-7: 3rem;
 
   /* Bentuk -------------------------------------------------------------- */
-  --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-pill: 999px;
   --border-width: 1px;
   --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.12);
@@ -96,7 +114,7 @@
   /* Ukuran kontrol ------------------------------------------------------ */
   --control-height: 36px;
   --control-height-mobile: 44px;
-  --nav-width: 232px;
+  --nav-width: 248px;
   --topbar-height: 56px;
   --content-max: 1180px;
 
@@ -111,30 +129,39 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #121312;
-  --surface: #191a18;
-  --surface-sunken: #0e0f0e;
-  --surface-hover: #202220;
-  --surface-selected: #1d2130;
+  --bg: #0c0d12;
+  --surface: #14151c;
+  --surface-sunken: #08090d;
+  --surface-hover: #1b1d26;
+  --surface-selected: #1e1b38;
 
-  --border: #2c2e2a;
-  --border-strong: #6b6f66;
+  --border: #24262f;
+  --border-strong: #5b5f70;
 
-  --text: #ecece7;
-  --text-muted: #a6a9a0;
-  --text-subtle: #8a8d84;
+  --text: #eceef6;
+  --text-muted: #a3a7ba;
+  --text-subtle: #878b9d;
 
-  --accent: #9aa6ee;
-  --accent-solid: #3b49be;
-  --accent-solid-hover: #4a5ad6;
-  --accent-solid-active: #3b49be;
-  --accent-soft: #1d2130;
-  --accent-soft-border: #2b3350;
+  --accent: #a99cff;
+  --accent-solid: #5b48e8;
+  --accent-solid-hover: #6d5cf2;
+  --accent-solid-active: #4f3bd6;
+  --accent-soft: #1e1b38;
+  --accent-soft-border: #322c58;
   --on-accent: #ffffff;
 
-  --success-fg: #5fbf8c;
-  --success-bg: #12251b;
-  --success-border: #24402f;
+  --brand-a: #9a8cff;
+  --brand-b: #4ee0cc;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-2: 0 1px 3px rgb(0 0 0 / 0.5), 0 8px 20px -12px rgb(0 0 0 / 0.7);
+  --shadow-3: 0 24px 48px -24px rgb(0 0 0 / 0.8), 0 2px 6px rgb(0 0 0 / 0.5);
+  --halo: radial-gradient(60% 60% at 50% 0%, rgb(124 107 255 / 0.22), transparent 70%);
+  --surface-raise: linear-gradient(180deg, #171821, #14151c);
+
+  --success-fg: #5fd6a4;
+  --success-bg: #0f2a1e;
+  --success-border: #1f4632;
 
   --warning-fg: #e0a55a;
   --warning-bg: #251b0d;
@@ -148,13 +175,13 @@
   --danger-solid-active: #8f2419;
   --on-danger: #ffffff;
 
-  --info-fg: #9aa6ee;
-  --info-bg: #1d2130;
-  --info-border: #2b3350;
+  --info-fg: #b4a9ff;
+  --info-bg: #1e1b38;
+  --info-border: #322c58;
 
-  --neutral-fg: #a6a9a0;
-  --neutral-bg: #202220;
-  --neutral-border: #2c2e2a;
+  --neutral-fg: #a3a7ba;
+  --neutral-bg: #1b1d26;
+  --neutral-border: #24262f;
 
   --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.5);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
