@@ -22,7 +22,7 @@ FROM python:3.12-slim AS runtime
 
 # Versi image; diisi workflow rilis dari tag. Dipakai `/healthz` bila paket
 # tidak terpasang sebagai distribusi (kasus normal di dalam image).
-ARG APP_VERSION=1.2.6
+ARG APP_VERSION=1.3.0
 ENV APP_VERSION=${APP_VERSION}
 LABEL org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.title="autocrate-upcloud"

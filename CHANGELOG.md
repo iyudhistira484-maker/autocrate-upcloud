@@ -339,6 +339,26 @@ Tiga rilis sebelumnya (1.2.3–1.2.5) memperbaiki **pesan** dan **penanganan**
 404, bukan sumbernya. `/diagnosa` yang ditambahkan di 1.2.5-lah yang berhasil
 menunjuk endpoint penyebabnya.
 
+## [1.3.0] — 2026-12-02
+
+Setelah `limit`/`offset` dihentikan untuk `/zone` dan `/plan` (1.2.6),
+`/diagnosa` hijau: Zone 15, Plan 190, Template 44, harga & daftar VPS terbaca.
+Angka 190 plan memunculkan masalah kegunaan yang harus dibereskan agar
+pemilihan plan tidak menjadi sumber kesalahan baru.
+
+### Ditambahkan
+
+- **Pencarian plan** di wizard (`Cari plan…`). Menerima nama (`2xCPU-4GB`),
+  ukuran memori (`4gb`), atau jumlah core (`8core`, `2xcpu`). Diperlukan karena
+  190 plan × 6 per halaman berarti 32 halaman tombol.
+
+### Diperbaiki
+
+- **Nama plan tidak lagi disingkat.** Sebelumnya `CLOUDNATIVE-2xCPU-8GB`
+  tampil sebagai `CLOUDNATIVEx 8GB`; dengan 190 plan, singkatan seperti itu
+  membuat pengguna memilih plan yang salah. Label kini memakai nama utuh, dan
+  menambahkan memori hanya bila belum tercantum di nama.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
