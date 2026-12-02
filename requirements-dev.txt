@@ -1,5 +1,7 @@
 -r requirements.txt
-pytest==8.3.4
-pytest-asyncio==0.25.0
+# WAJIB naik bersamaan: pytest 9 menolak pytest-asyncio < 1.x
+# (ResolutionImpossible saat pemasangan, bukan saat tes).
+pytest==9.2.0
+pytest-asyncio==1.5.0
 respx==0.22.0
 ruff==0.8.4
