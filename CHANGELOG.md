@@ -68,6 +68,37 @@ alerting. **Disarankan update dari 1.0.0.**
 Tidak ada perubahan skema database dan tidak ada variabel wajib baru.
 `METRICS_TOKEN` opsional: selama kosong, `/metrics` tidak ada.
 
+## [1.1.1] — 2026-12-02
+
+Perbaikan bug yang bisa membuat VPS yatim, plus runbook pemulihan.
+
+### Diperbaiki
+
+- **Hapus akun tidak memeriksa VPS di dalamnya.** Menghapus akun yang masih
+  punya VPS menelan token terenkripsinya, sehingga VPS **tetap hidup dan tetap
+  ditagih** di UpCloud tetapi tidak bisa dikelola dari dashboard. Kini
+  penghapusan ditolak dengan pesan jumlah VPS; jalur paksa (`--force` di CLI,
+  atau mengetik slug akun di dialog web) untuk kasus VPS sudah dihapus manual.
+  VPS yang sudah dihancurkan (`destroyed_at` terisi) tidak dihitung.
+- Peringatan "VPS tetap hidup dan tetap ditagih" kini tampil **di dialog**
+  konfirmasi, bukan baru muncul sebagai galat setelah gagal.
+- `python -m app.core.cli account-remove` mencetak pesan galat yang terbaca,
+  bukan representasi objek.
+
+### Ditambahkan
+
+- **`docs/PEMULIHAN.md`**: runbook 8 bagian — lupa sandi admin, database
+  rusak/terhapus (langkah restore sudah diuji), token akun gagal didekripsi,
+  container restart terus, VPS/akun yatim, bot tidak merespons, lupa
+  `METRICS_TOKEN`, dan pemasangan backup harian. Disertai tabel pesan galat →
+  penyebab → perbaikan.
+- **4 tes pemulihan** (`tests/core/test_restore.py`) yang menguji prosedur
+  restore benar-benar bekerja, bukan hanya mendokumentasikannya.
+
+### Catatan upgrade dari 1.1.0
+
+Tidak ada perubahan skema, tidak ada variabel baru.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
