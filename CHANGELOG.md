@@ -318,6 +318,27 @@ kegagalannya bukan soal pilihan wizard: hampir semua panggilan API yang 404.
   jawabannya. Sebelumnya memakai cache service sehingga kegagalan hanya tampil
   sebagai satu pesan generik. `/server` kosong tidak dianggap gagal.
 
+## [1.2.6] — 2026-12-02
+
+**Penyebab sebenarnya pembuatan VPS selalu gagal** akhirnya ditemukan lewat
+`/diagnosa`: `GET /zone` dan `GET /plan` menjawab **404 `NOT_FOUND`**.
+
+### Diperbaiki
+
+- **`limit`/`offset` tidak lagi dikirim ke endpoint yang tidak mendukungnya.**
+  `iter_all_pages()` dulu menambahkan kedua parameter itu ke **semua** endpoint
+  daftar. Paginasi hanya didokumentasikan untuk `GET /server`; UpCloud menjawab
+  404 untuk parameter asing pada `/zone`, `/plan`, dan `/storage`. Karena zone
+  dan plan gagal dimuat, wizard tidak punya pilihan zona dan setiap percobaan
+  membuat VPS berakhir galat. Parameter baru `paginated=True` dipakai hanya
+  untuk `/server`.
+
+### Catatan
+
+Tiga rilis sebelumnya (1.2.3–1.2.5) memperbaiki **pesan** dan **penanganan**
+404, bukan sumbernya. `/diagnosa` yang ditambahkan di 1.2.5-lah yang berhasil
+menunjuk endpoint penyebabnya.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot

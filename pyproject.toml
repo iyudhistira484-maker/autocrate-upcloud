@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "autocrate-upcloud"
 # Sumber kebenaran versi. `app/__init__.py` membacanya agar `/healthz` dan
 # `python -m app.core.cli version` melaporkan angka yang sama.
-version = "1.2.5"
+version = "1.2.6"
 description = "Dashboard web + bot Telegram untuk mengelola VPS UpCloud, termasuk multi-akun"
 readme = "README.md"
 requires-python = ">=3.11"
