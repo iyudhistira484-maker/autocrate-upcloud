@@ -243,6 +243,30 @@ masalahnya bukan selera, tetapi **tiga kelas CSS yang tidak punya aturan**.
   pada kode sebelum perbaikan ini.**
 - **599 passed, 1 skipped**, ruff bersih.
 
+## [1.2.3] — 2026-12-02
+
+**Membuat VPS gagal dari bot** dengan pesan "Sumber daya tidak ditemukan di
+UpCloud. Kemungkinan sudah dihapus." Padahal tidak ada VPS yang bisa "sudah
+dihapus" saat membuat. Tiga bug, semuanya di kode aplikasi.
+
+### Diperbaiki
+
+- **Template OS ditawarkan lintas zona.** Payload pembuatan mengirim UUID
+  template, dan UpCloud menjawab **404** bila template itu tidak tersedia di
+  zona yang dipilih. `Template.zone` kini disimpan, dan `list_templates(zone=…)`
+  menyaring daftar — di bot maupun di formulir dashboard.
+- **Pesan 404 saat membuat server tidak membawa konteks.** Sekarang menyebut
+  langkah, zona, plan, dan template yang dikirim, plus saran konkret — bukan
+  lagi menyuruh memuat ulang daftar VPS.
+- **Wizard meminta template sebelum zona dipilih.** `/create` hanya memuat zone
+  dan plan di langkah pertama; template dimuat setelah zona ditentukan.
+
+### Catatan
+
+Bila setelah update masih muncul 404, pesannya kini menyebut zona + plan +
+template sehingga penyebabnya bisa ditunjuk langsung (mis. plan tidak tersedia
+di zona itu, atau token tidak punya akses ke zona tersebut).
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot

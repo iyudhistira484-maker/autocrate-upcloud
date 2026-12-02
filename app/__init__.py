@@ -13,7 +13,7 @@ from importlib.metadata import PackageNotFoundError, version as _dist_version
 
 # Cadangan bila dijalankan dari source tanpa instalasi paket. Harus sama dengan
 # `version` di pyproject.toml (dijaga tests/core/test_version.py).
-FALLBACK_VERSION = "1.2.2"
+FALLBACK_VERSION = "1.2.3"
 
 
 def __version__() -> str:
