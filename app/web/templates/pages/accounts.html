@@ -98,9 +98,10 @@
               {{ confirm_dialog(
                    'hapus-akun-' ~ row.id,
                    'Hapus akun ' ~ row.label ~ '?',
-                   'Token dihapus dari database. VPS yang sudah dibuat tidak terhapus dari UpCloud.',
+                   'Token dihapus dari database dan akun ini tidak bisa lagi mengakses VPS-nya. VPS yang masih berjalan TETAP HIDUP dan TETAP DITAGIH di UpCloud. Hapus VPS-nya lebih dulu. Bila semua VPS-nya sudah Anda hapus manual di hub UpCloud, ketik slug akun di bawah untuk memaksa hapus.',
                    'Hapus akun',
-                   form_action='/accounts/' ~ row.id ~ '/delete'
+                   form_action='/accounts/' ~ row.id ~ '/delete?paksa=1',
+                   requires_text=row.slug
                  ) }}
             </div>
           </td>

@@ -23,7 +23,7 @@ from sqlalchemy import select
 from app.core.config import Settings
 from app.core.crypto import TokenCipher, TokenCipherError, mask_token, token_hint
 from app.core.errors import AppError
-from app.db.models import UpCloudAccount
+from app.db.models import CreatedServer, UpCloudAccount
 from app.db.session import Database
 from app.upcloud.client import UpCloudClient
 from app.upcloud.service import UpCloudService
@@ -289,7 +289,15 @@ class AccountStore:
             session.commit()
             return AccountSnapshot.from_row(row)
 
-    def delete(self, account_id: int) -> None:
+    def delete(self, account_id: int, *, force: bool = False) -> None:
+        """Hapus akun.
+
+        Menolak bila akun masih punya VPS yang tercatat dibuat lewat aplikasi
+        dan belum dihapus. Alasannya bukan teknis: token akun ikut terhapus,
+        sehingga VPS itu **tetap hidup dan tetap ditagih** di UpCloud tetapi
+        tidak lagi bisa dikelola dari sini (yatim). `force=True` melewati
+        pemeriksaan ini untuk kasus VPS sudah dihapus manual dari hub UpCloud.
+        """
         with self._db.begin() as session:
             row = session.get(UpCloudAccount, account_id)
             if row is None:
@@ -299,6 +307,25 @@ class AccountStore:
                 raise AccountError(
                     "Akun terakhir tidak bisa dihapus. Nonaktifkan saja bila tidak dipakai."
                 )
+
+            if not force:
+                sisa = len(
+                    session.scalars(
+                        select(CreatedServer.uuid).where(
+                            CreatedServer.account_id == account_id,
+                            CreatedServer.destroyed_at.is_(None),
+                        )
+                    ).all()
+                )
+                if sisa:
+                    raise AccountError(
+                        f"Akun {row.slug} masih punya {sisa} VPS tercatat. Hapus VPS-nya "
+                        "lebih dulu — bila akun ini dihapus, tokennya hilang dan VPS itu "
+                        "tetap hidup serta tetap ditagih tanpa bisa dikelola dari sini.",
+                        code="account_has_servers",
+                        http_status=409,
+                    )
+
             session.delete(row)
             session.commit()
 

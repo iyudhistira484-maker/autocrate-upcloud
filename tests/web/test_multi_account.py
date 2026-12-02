@@ -849,3 +849,70 @@ def test_log_hanya_dua_akun_saja_tanpa_duplikat(multi_client, multi_db) -> None:
     _login(multi_client)
     body = multi_client.get("/a/lab/logs").text
     assert body.count(">Lab (akun ini)<") <= 1
+
+
+# ---------------------------------------------------------------------------
+# Hapus akun yang masih punya VPS
+# ---------------------------------------------------------------------------
+def test_akun_dengan_vps_tercatat_tidak_bisa_dihapus(multi_client, multi_db, two_accounts) -> None:
+    """Regresi: menghapus akun dulu menelan token tanpa memeriksa VPS.
+
+    Akibatnya VPS tetap hidup dan tetap ditagih tetapi yatim (tidak bisa
+    di-start/stop/hapus dari dashboard).
+    """
+    from app.db.models import CreatedServer
+
+    _login(multi_client)
+    akun = two_accounts.get_by_slug("lab")
+    with multi_db.begin() as session:
+        session.add(CreatedServer(account_id=akun.id, uuid="00aa0000-0000-4000-8000-0000000000ff",
+                                  hostname="vps-lab", zone="de-fra1", plan="1xCPU-1GB"))
+        session.commit()
+
+    assert _post(multi_client, f"/accounts/{akun.id}/delete", {}).status_code == 303
+    halaman = multi_client.get("/accounts").text
+    assert "masih punya 1 VPS" in halaman
+    # Akun dan tokennya harus tetap ada.
+    assert two_accounts.get_by_slug("lab") is not None
+
+
+def test_vps_yang_sudah_dihapus_tidak_menghalangi(multi_client, multi_db, two_accounts) -> None:
+    """VPS yang sudah dihancurkan (destroyed_at terisi) tidak dihitung."""
+    from datetime import UTC, datetime
+
+    from app.db.models import CreatedServer
+
+    _login(multi_client)
+    akun = two_accounts.get_by_slug("lab")
+    with multi_db.begin() as session:
+        session.add(CreatedServer(account_id=akun.id, uuid="00bb0000-0000-4000-8000-0000000000ff",
+                                  hostname="vps-lama", destroyed_at=datetime.now(UTC)))
+        session.commit()
+
+    assert _post(multi_client, f"/accounts/{akun.id}/delete", {}).status_code == 303
+    assert two_accounts.get_by_slug("lab") is None
+
+
+def test_hapus_paksa_boleh_menembus_peringatan(multi_client, multi_db, two_accounts) -> None:
+    """`?paksa=1` untuk kasus VPS sudah dihapus manual di hub UpCloud."""
+    from app.db.models import CreatedServer
+
+    _login(multi_client)
+    akun = two_accounts.get_by_slug("lab")
+    with multi_db.begin() as session:
+        session.add(CreatedServer(account_id=akun.id, uuid="00cc0000-0000-4000-8000-0000000000ff",
+                                  hostname="vps-hilang"))
+        session.commit()
+
+    assert _post(multi_client, f"/accounts/{akun.id}/delete?paksa=1", {}).status_code == 303
+    assert two_accounts.get_by_slug("lab") is None
+
+
+def test_dialog_hapus_memperingatkan_vps_tetap_ditagih(multi_client) -> None:
+    """Peringatan harus ada di HTML, bukan hanya di pesan galat setelah gagal."""
+    _login(multi_client)
+    halaman = multi_client.get("/accounts").text
+    assert "TETAP HIDUP" in halaman
+    assert "TETAP DITAGIH" in halaman
+    # Hapus dari dialog memakai kekuatan paksa, tetapi tetap harus mengetik slug.
+    assert "/delete?paksa=1" in halaman
