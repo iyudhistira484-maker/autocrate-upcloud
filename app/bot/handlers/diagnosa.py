@@ -19,14 +19,14 @@ from app.upcloud.service import UpCloudService
 
 router = Router(name="diagnosa")
 
-# (label, jalur, kunci koleksi, kunci item)
+# (label, jalur, kunci koleksi, kunci item, berhalaman?)
 _ENDPOINT = (
-    ("Akun", "/account", None, None),
-    ("Zone", "/zone", "zones", "zone"),
-    ("Plan", "/plan", "plans", "plan"),
-    ("Template OS", "/storage/template", "storages", "storage"),
-    ("Harga", "/price", None, None),
-    ("Daftar VPS", "/server", "servers", "server"),
+    ("Akun", "/account", None, None, False),
+    ("Zone", "/zone", "zones", "zone", False),
+    ("Plan", "/plan", "plans", "plan", False),
+    ("Template OS", "/storage/template", "storages", "storage", False),
+    ("Harga", "/price", None, None, False),
+    ("Daftar VPS", "/server", "servers", "server", True),
 )
 
 
@@ -40,13 +40,15 @@ async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
     ]
 
     gagal: list[str] = []
-    for label, jalur, koleksi, item in _ENDPOINT:
+    for label, jalur, koleksi, item, berhalaman in _ENDPOINT:
         try:
             if koleksi is None:
                 await service.client.get(jalur)
                 baris.append(f"{label}: <b>OK</b>")
             else:
-                data = await service.client.iter_all_pages(jalur, koleksi, item)
+                data = await service.client.iter_all_pages(
+                    jalur, koleksi, item, paginated=berhalaman
+                )
                 baris.append(f"{label}: <b>OK</b> ({len(data)})")
                 # Daftar VPS kosong itu normal; daftar referensi yang kosong tidak.
                 if not data and jalur != "/server":

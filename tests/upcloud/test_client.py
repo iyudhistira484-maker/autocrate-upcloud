@@ -266,7 +266,7 @@ async def test_paginasi_menggabungkan_halaman(settings: Settings) -> None:
     route.side_effect = [httpx.Response(200, json=first), httpx.Response(200, json=second)]
     client = UpCloudClient(settings)
     try:
-        items = await client.iter_all_pages("server", "servers", "server")
+        items = await client.iter_all_pages("server", "servers", "server", paginated=True)
     finally:
         await client.aclose()
 
@@ -283,7 +283,7 @@ async def test_paginasi_berhenti_pada_halaman_kosong(settings: Settings) -> None
     )
     client = UpCloudClient(settings)
     try:
-        items = await client.iter_all_pages("server", "servers", "server")
+        items = await client.iter_all_pages("server", "servers", "server", paginated=True)
     finally:
         await client.aclose()
     assert items == []
@@ -315,3 +315,29 @@ async def test_token_tidak_muncul_pada_pesan_error(settings: Settings) -> None:
     error = excinfo.value
     message = " ".join(filter(None, [error.message, error.detail, str(error)]))
     assert TEST_TOKEN not in message
+
+
+@respx.mock
+async def test_daftar_referensi_tidak_dikirimi_limit_offset(settings: Settings) -> None:
+    """`/zone` dan `/plan` tidak mendukung `limit`/`offset`.
+
+    UpCloud menjawab 404 NOT_FOUND untuk parameter asing di endpoint ini, dan
+    itulah yang membuat wizard tidak bisa memuat zone/plan sama sekali.
+    """
+    zone_route = respx.get(f"{BASE_URL}/zone").mock(
+        return_value=httpx.Response(200, json={"zones": {"zone": [{"id": "fi-hel1", "public": "yes"}]}})
+    )
+    plan_route = respx.get(f"{BASE_URL}/plan").mock(
+        return_value=httpx.Response(200, json={"plans": {"plan": [{"name": "1xCPU-1GB"}]}})
+    )
+    client = UpCloudClient(settings)
+    try:
+        await client.iter_all_pages("zone", "zones", "zone")
+        await client.iter_all_pages("plan", "plans", "plan")
+    finally:
+        await client.aclose()
+
+    for route in (zone_route, plan_route):
+        assert route.call_count == 1
+        url = str(route.calls[0].request.url)
+        assert "limit" not in url and "offset" not in url, url

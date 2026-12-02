@@ -430,7 +430,7 @@ class UpCloudService:
         return await self._list_real_servers()
 
     async def _list_real_servers(self) -> list[ServerSummary]:
-        items = await self.client.iter_all_pages("server", "servers", "server")
+        items = await self.client.iter_all_pages("server", "servers", "server", paginated=True)
         summaries = [ServerSummary.from_api(item) for item in items if item.get("uuid")]
         summaries.sort(key=lambda s: s.title.lower())
         return summaries

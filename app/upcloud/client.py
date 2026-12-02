@@ -116,16 +116,21 @@ class UpCloudClient:
         item_key: str,
         *,
         params: Mapping[str, Any] | None = None,
+        paginated: bool = False,
     ) -> list[dict[str, Any]]:
-        """Ambil seluruh halaman dari endpoint daftar dengan `limit`/`offset`.
+        """Ambil daftar dari endpoint koleksi UpCloud.
 
-        Berhenti ketika halaman kosong, jumlah item lebih kecil dari PAGE_SIZE,
-        atau MAX_PAGES tercapai. `VERIFIKASI`: parametrik `limit`/`offset`
-        didokumentasikan untuk `/server`; endpoint lain (zone, plan, template,
-        price) mengembalikan seluruh daftar dalam satu respons dan tetap aman
-        bila parameter diabaikan (tidak ada duplikasi karena hasil digabung
-        berdasarkan halaman yang tidak kosong).
+        `paginated=True` hanya untuk endpoint yang **memang** mendukung
+        `limit`/`offset` (didokumentasikan untuk `GET /server`). Endpoint daftar
+        lain — zone, plan, template, storage, price — tidak mendukungnya:
+        UpCloud menjawab **404 NOT_FOUND** untuk `/zone` dan `/plan` bila diberi
+        parameter asing. Kesalahan itulah yang membuat wizard tidak bisa memuat
+        zone/plan dan pembuatan VPS selalu gagal.
         """
+        if not paginated:
+            payload = await self.get(path, params=params)
+            return _extract_list(payload, collection_key, item_key)
+
         results: list[dict[str, Any]] = []
         offset = 0
         for _ in range(MAX_PAGES):

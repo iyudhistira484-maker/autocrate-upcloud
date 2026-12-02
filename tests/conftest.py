@@ -157,9 +157,10 @@ class FakeClient:
         item_key: str,
         *,
         params: Any = None,
+        paginated: bool = False,
     ) -> list[dict[str, Any]]:
         path = self._norm(path)
-        self.calls.append(("GET*", path, params))
+        self.calls.append(("GET*", path, {"params": params, "paginated": paginated}))
         if ("GET", path) in self.raises:
             raise self.raises[("GET", path)]
         if path in self.pages:
