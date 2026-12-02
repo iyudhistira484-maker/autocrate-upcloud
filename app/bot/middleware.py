@@ -1,7 +1,9 @@
 """Middleware bot: otorisasi pengguna, log aktivitas, dan injeksi service.
 
-Urutan: AllowedUsers → ActivityLog → handler. Penolakan dilakukan di
-AllowedUsers sehingga handler tidak pernah dijalankan untuk user tak dikenal.
+Urutan: Dependencies → AllowedUsers → AccountScope → ActivityLog → handler.
+Penolakan dilakukan di AllowedUsers sehingga handler tidak pernah dijalankan
+untuk user tak dikenal. `AccountScope` memilih service akun yang sedang aktif
+untuk percakapan tersebut (multi-akun) sebelum handler berjalan.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, User
 
+from app.bot.accounts import BotAccountResolver
 from app.db import repository as repo
 from app.db.session import Database
 from app.upcloud.service import Actor, UpCloudService
@@ -56,6 +59,71 @@ class DependenciesMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
+class AccountScopeMiddleware(BaseMiddleware):
+    """Ganti `service` global dengan service akun yang dipilih di percakapan.
+
+    Handler tetap menerima parameter `service` seperti biasa; yang berubah hanya
+    service mana yang disuntikkan. Mode satu akun melewati middleware ini tanpa
+    efek apa pun.
+    """
+
+    def __init__(self, resolver: BotAccountResolver) -> None:
+        self.resolver = resolver
+
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        if not self.resolver.multi_account:
+            return await handler(event, data)
+
+        chat_id = _extract_chat_id(event)
+        if chat_id is None:
+            return await handler(event, data)
+
+        try:
+            account = await self.resolver.resolve(chat_id)
+        except Exception:
+            logger.exception("gagal menyiapkan akun untuk percakapan bot")
+            await _reply(event, "Akun UpCloud tidak bisa disiapkan. Periksa dashboard.")
+            return None
+
+        data["service"] = account.service
+        data["bot_account"] = account
+        if account.fell_back:
+            # Akun pilihan nonaktif/hilang: beri tahu sekali per update.
+            await _reply(
+                event,
+                "Akun yang sebelumnya dipilih tidak aktif lagi. "
+                "Sekarang memakai akun bawaan; pilih akun lewat /akun.",
+            )
+        return await handler(event, data)
+
+
+def _extract_chat_id(event: TelegramObject) -> int | None:
+    """chat_id dari pesan atau callback (duck-typing agar mudah diuji)."""
+    message = getattr(event, "message", None)
+    chat = getattr(message, "chat", None) or getattr(event, "chat", None)
+    chat_id = getattr(chat, "id", None)
+    if chat_id is not None:
+        return int(chat_id)
+    user = getattr(event, "from_user", None)
+    user_id = getattr(user, "id", None)
+    return int(user_id) if user_id is not None else None
+
+
+async def _reply(event: TelegramObject, text: str) -> None:
+    try:
+        if hasattr(event, "data") and hasattr(event, "answer"):
+            await event.answer(text, show_alert=True)
+        elif hasattr(event, "answer"):
+            await event.answer(text)
+    except Exception:  # pragma: no cover - kegagalan jaringan Telegram
+        logger.warning("gagal mengirim pesan akun")
+
+
 class AllowedUsersMiddleware(BaseMiddleware):
     """Tolak semua user yang tidak ada di ALLOWED_TELEGRAM_IDS."""
 
@@ -97,6 +165,12 @@ class ActivityMiddleware(BaseMiddleware):
         self.db = db
         self.dry_run = dry_run
 
+    @staticmethod
+    def _account_id(data: dict[str, Any]) -> int | None:
+        account = data.get("bot_account")
+        account_id = getattr(account, "account_id", 0)
+        return int(account_id) or None
+
     async def __call__(
         self,
         handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
@@ -119,6 +193,7 @@ class ActivityMiddleware(BaseMiddleware):
                     target_type="bot",
                     message=f"{type(exc).__name__}: {exc}"[:500],
                     dry_run=self.dry_run,
+                    account_id=self._account_id(data),
                 )
             if hasattr(event, "data") and hasattr(event, "answer"):
                 await event.answer("Terjadi kesalahan internal.", show_alert=True)

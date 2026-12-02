@@ -13,7 +13,7 @@ from aiogram.types import CallbackQuery, Message
 
 from app.bot import keyboards, texts
 from app.bot.handlers.create import send_summary
-from app.bot.helpers import edit_or_send, safe_answer
+from app.bot.helpers import account_id_of, edit_or_send, safe_answer
 from app.bot.states import CreateFlow, PresetFlow
 from app.core.errors import ValidationError
 from app.core.validation import validate_hostname, validate_ssh_public_keys
@@ -26,18 +26,23 @@ logger = logging.getLogger(__name__)
 router = Router(name="presets")
 
 
-def _load_presets(db: Database) -> list[Preset]:
+def _load_presets(db: Database, account_id: int | None = None) -> list[Preset]:
     with db.begin() as session:
-        return repo.list_presets(session)
+        return repo.list_presets(session, **({"account_id": account_id} if account_id else {}))
 
 
-def _load_preset(db: Database, preset_id: int) -> Preset | None:
+def _load_preset(db: Database, preset_id: int, account_id: int | None = None) -> Preset | None:
     with db.begin() as session:
-        return repo.get_preset(session, preset_id)
+        return repo.get_preset(session, preset_id, **({"account_id": account_id} if account_id else {}))
 
 
-async def _send_list(target: Message | CallbackQuery, db: Database, service: UpCloudService) -> None:
-    presets = await asyncio.to_thread(_load_presets, db)
+async def _send_list(
+    target: Message | CallbackQuery,
+    db: Database,
+    service: UpCloudService,
+    account_id: int | None = None,
+) -> None:
+    presets = await asyncio.to_thread(_load_presets, db, account_id)
     items = [(preset.id, preset.name) for preset in presets]
     text = texts.presets_list(
         [
@@ -45,7 +50,12 @@ async def _send_list(target: Message | CallbackQuery, db: Database, service: UpC
             for preset in presets
         ]
     )
-    markup = keyboards.presets(items) if items else keyboards.main_menu(dry_run=service.is_dry_run())
+    multi = account_id is not None
+    markup = (
+        keyboards.presets(items)
+        if items
+        else keyboards.main_menu(dry_run=service.is_dry_run(), multi_account=multi)
+    )
     if isinstance(target, CallbackQuery):
         await edit_or_send(target, text, markup)
     else:
@@ -53,14 +63,16 @@ async def _send_list(target: Message | CallbackQuery, db: Database, service: UpC
 
 
 @router.message(Command("presets"))
-async def cmd_presets(message: Message, db: Database, service: UpCloudService) -> None:
-    await _send_list(message, db, service)
+async def cmd_presets(message: Message, db: Database, service: UpCloudService, bot_account=None) -> None:
+    await _send_list(message, db, service, account_id_of(bot_account))
 
 
 @router.callback_query(F.data == "act:presets")
-async def cb_presets(callback: CallbackQuery, db: Database, service: UpCloudService) -> None:
+async def cb_presets(
+    callback: CallbackQuery, db: Database, service: UpCloudService, bot_account=None
+) -> None:
     await safe_answer(callback)
-    await _send_list(callback, db, service)
+    await _send_list(callback, db, service, account_id_of(bot_account))
 
 
 @router.callback_query(PresetFlow.pick, F.data == "act:home")
@@ -72,10 +84,10 @@ async def cb_preset_home(callback: CallbackQuery, state: FSMContext, service: Up
 
 @router.callback_query(F.data.startswith("act:preset:"))
 async def cb_preset_pick(
-    callback: CallbackQuery, state: FSMContext, db: Database, service: UpCloudService
+    callback: CallbackQuery, state: FSMContext, db: Database, service: UpCloudService, bot_account=None
 ) -> None:
     preset_id = int(callback.data.rsplit(":", 1)[1])
-    preset = await asyncio.to_thread(_load_preset, db, preset_id)
+    preset = await asyncio.to_thread(_load_preset, db, preset_id, account_id_of(bot_account))
     if preset is None:
         await safe_answer(callback, "Preset tidak ditemukan", alert=True)
         await _send_list(callback, db, service)
@@ -110,7 +122,7 @@ async def cb_preset_back(callback: CallbackQuery, state: FSMContext, db: Databas
 
 @router.message(PresetFlow.hostname)
 async def msg_preset_hostname(
-    message: Message, state: FSMContext, db: Database, service: UpCloudService
+    message: Message, state: FSMContext, db: Database, service: UpCloudService, bot_account=None
 ) -> None:
     try:
         hostname = validate_hostname(message.text or "")
@@ -119,7 +131,9 @@ async def msg_preset_hostname(
         return
 
     data = await state.get_data()
-    preset = await asyncio.to_thread(_load_preset, db, int(data.get("preset_id", 0)))
+    preset = await asyncio.to_thread(
+        _load_preset, db, int(data.get("preset_id", 0)), account_id_of(bot_account)
+    )
     if preset is None:
         await state.clear()
         await message.answer(texts.error_message("Preset tidak ditemukan.", "Ketik /presets untuk memuat ulang."))

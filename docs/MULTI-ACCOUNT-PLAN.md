@@ -415,11 +415,41 @@ di atasnya; webhook Telegram (404/403/400/200); CLI semua subcommand; halaman
 error 404 ber-HTML dan redirect anonim ke `/login`; semua template ter-compile
 dengan filter asli; 12 halaman akun tidak memuat nominal saldo.
 
-Catatan yang **belum diubah (menunggu keputusan)**: `compute_capacity`
-menghitung VPS berstatus `stopped` sebagai pemakai kuota core/memory. Ini
-konservatif (aman, tidak pernah menjanjikan kapasitas berlebih), tetapi bisa
-membuat estimasi “sisa bisa create” terlalu pesimistis dibanding kuota UpCloud
-yang dihitung per akun.
+**Keputusan kapasitas (sudah dikerjakan):** kuota core/memori hanya dihitung
+dari VPS yang berjalan (`started`/`maintenance`); VPS `stopped`/`error` tidak
+lagi mengurangi sisa kuota, tetapi tetap memakai slot `MAX_SERVERS`
+(`is_active`). Lihat `ServerSummary.consumes_quota` dan
+`test_vps_stopped_tidak_memakai_kuota_tapi_tetap_memakai_slot`.
+
+## 9. Tahap 3 — multi-akun di bot Telegram
+
+Satu bot melayani beberapa akun; pemilihan akun per chat, bukan per pengguna
+(sebuah chat bisa dipakai bergantian, dan pilihan harus jelas untuk chat itu).
+
+| Berkas | Isi |
+|---|---|
+| `app/bot/accounts.py` (baru) | `BotAccountResolver`: baca/simpan pilihan di `bot_sessions.account_id`, `choices()` untuk pemilih, `resolve()` → `BotAccount` (service akun itu), fallback ke akun bawaan bila pilihan nonaktif/hilang |
+| `app/bot/middleware.py` | `AccountScopeMiddleware` mengganti `service` di data handler dengan service akun aktif; `ActivityMiddleware` (sebelumnya **tidak pernah terdaftar**) kini dipasang dan mencatat `account_id` |
+| `app/bot/handlers/accounts.py` (baru) | `/akun`, tombol Akun di menu, callback `act:acc:{id}` |
+| `app/bot/handlers/{servers,presets,create}.py` | log, atribusi pembuat, idempotensi, dan preset memakai akun aktif |
+| `app/bot/main.py` | `build_dispatcher(..., registry=…)`; urutan middleware AccountScope → Activity |
+| `app/web/app.py` | webhook meneruskan `app.state.registry` ke dispatcher |
+
+Aturan yang dijaga tes:
+
+- Pilihan akun disimpan per `chat_id`; chat lain tidak terpengaruh.
+- Perintah memakai service akun pilihan, dan tiap akun punya service sendiri
+  (cache harga & dry-state terpisah).
+- Akun nonaktif tidak bisa dipilih; bila akun yang sudah dipilih dinonaktifkan,
+  bot jatuh ke akun bawaan **dan memberi tahu** (tidak berpindah diam-diam).
+- Callback `act:acc:` dengan id tak dikenal / bukan angka ditolak tanpa 500.
+- Mode satu akun (`MULTI_ACCOUNT_ENABLED=false`): semua helper kembali ke
+  service global, menu tidak menampilkan tombol Akun.
+
+Tes: `tests/bot/test_multi_account_bot.py` (9 kasus). Uji manual dengan
+aplikasi nyata + webhook: `/akun` → daftar akun, klik akun lab → baris
+`bot_sessions` chat 111 berisi `account_id` akun lab, `/balance` memakai akun itu,
+dan `activity_logs` mencatat `bot_error` dengan `account_id` yang benar per akun.
 
 ### Belum dikerjakan (Tahap 3–6)
 

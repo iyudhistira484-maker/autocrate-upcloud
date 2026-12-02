@@ -109,7 +109,9 @@ async def start_bot_webhook(app: FastAPI) -> BotWebhookParts | None:
     from app.bot.main import build_bot, build_dispatcher
 
     bot = build_bot(settings)
-    dispatcher = build_dispatcher(settings, app.state.service, app.state.db)
+    dispatcher = build_dispatcher(
+        settings, app.state.service, app.state.db, registry=app.state.registry
+    )
     app.state.bot = bot
     app.state.bot_dispatcher = dispatcher
     url = f"{settings.public_base_url}{settings.telegram_webhook_path}"

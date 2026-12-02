@@ -96,9 +96,14 @@ class AccountCapacity:
 
 
 def _used_resources(servers: list[ServerSummary]) -> tuple[int, int, int]:
+    """Kuota core/memori yang terpakai; hanya VPS yang berjalan dihitung.
+
+    VPS `stopped` tidak memakai kuota core/memori akun (keputusan produk), tetapi
+    tetap dihitung terhadap `MAX_SERVERS` lewat `is_active`.
+    """
     cores = memory = 0
     for server in servers:
-        if not server.is_active:
+        if not server.consumes_quota:
             continue
         cores += server.core_number
         memory += server.memory_mb

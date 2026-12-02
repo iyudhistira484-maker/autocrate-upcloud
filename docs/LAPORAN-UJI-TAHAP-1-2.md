@@ -161,24 +161,28 @@ tertelan** (proteksi klik-ganda mati total); mode tunggal menampilkan menu Akun.
 
 ---
 
-## 5. Satu hal yang menunggu keputusan Anda (belum diubah)
+## 5. Keputusan kapasitas VPS `stopped` (sudah diputuskan & dikerjakan)
 
-`compute_capacity` menghitung VPS berstatus **`stopped`** sebagai pemakai kuota
-core/memori. Bukti: dua VPS `stopped` (2 core + 4 GiB masing-masing) → kuota
-2 vCPU terbaca habis, padahal UpCloud menghitung kuota per akun, bukan per
-status.
+Sebelumnya `compute_capacity` menghitung VPS **`stopped`** sebagai pemakai kuota
+core/memori: dua VPS `stopped` (2 core + 4 GiB) membuat kuota 2 vCPU terbaca
+habis. **Keputusan: hanya VPS berjalan yang memakai kuota.**
 
-- **Pertahankan (konservatif):** estimasi “sisa bisa create” tidak pernah
-  menjanjikan lebih dari yang aman. Tidak ada risiko kehabisan kuota di tengah
-  pembuatan.
-- **Ubah (hanya VPS berjalan):** estimasi lebih akurat, tetapi bila pemahaman
-  kita soal kuota UpCloud keliru, pengguna bisa ditolak `SERVER_CORE_LIMIT_REACHED`
-  saat membuat VPS.
+Implementasi (`app/upcloud/models.py`, `app/upcloud/capacity.py`):
 
-Saya **tidak** mengubahnya tanpa persetujuan Anda. Bila ingin diubah, cukup
-katakan dan saya kerjakan beserta tesnya.
+| Status | `is_active` (slot `MAX_SERVERS`) | `consumes_quota` (core/memori) |
+| --- | --- | --- |
+| `started`, `maintenance` | ya | **ya** |
+| `stopped`, `error` | ya | tidak |
+| `pending_delete` | tidak | tidak |
 
----
+Jadi VPS yang dimatikan tetap memakan slot `MAX_SERVERS` (VPS-nya masih ada),
+tetapi tidak lagi mengurangi sisa kuota untuk membuat VPS baru. Perilaku ini
+dikunci tes `test_vps_stopped_tidak_memakai_kuota_tapi_tetap_memakai_slot`.
+
+Risiko yang diterima: bila pemahaman soal kuota UpCloud keliru, UpCloud bisa
+menolak pembuatan dengan `SERVER_CORE_LIMIT_REACHED` / `SERVER_MEMORY_LIMIT_REACHED`.
+Precheck tetap berjalan di dalam job dan pesan galat UpCloud diteruskan ke
+pengguna, jadi kegagalan seperti itu terlihat jelas, bukan senyap.
 
 ## 6. Sisa pekerjaan (memang Tahap 3, belum diminta)
 

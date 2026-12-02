@@ -21,6 +21,7 @@ from aiogram.types import CallbackQuery, Message
 
 from app.bot import keyboards, texts
 from app.bot.helpers import (
+    account_id_of,
     edit_or_send,
     find_plan,
     find_template,
@@ -403,7 +404,9 @@ async def cb_confirm(
     service: UpCloudService,
     db: Database,
     actor: Actor,
+    bot_account=None,
 ) -> None:
+    account_id = account_id_of(bot_account)
     data = await state.get_data()
     key = str(data.get("idempotency_key") or uuidlib.uuid4().hex)
 
@@ -411,7 +414,11 @@ async def cb_confirm(
     try:
         with db.begin() as session:
             row, exists = repo.begin_idempotent_action(
-                session, key=key, actor_kind=actor.kind, actor_id=actor.id
+                session,
+                key=key,
+                actor_kind=actor.kind,
+                actor_id=actor.id,
+                **({"account_id": account_id} if account_id else {}),
             )
         if exists and row.state == "done" and row.server_uuid:
             await safe_answer(callback, "Permintaan ini sudah diproses", alert=True)
@@ -447,6 +454,7 @@ async def cb_confirm(
         actor=actor,
         spec=spec,
         key=key,
+        account_id=account_id,
     )
 
 
@@ -459,6 +467,7 @@ async def _run_creation(
     actor: Actor,
     spec: ServerSpec,
     key: str,
+    account_id: int | None = None,
 ) -> None:
     bot = target.bot
     chat_id = (target.from_user.id if target.from_user else None) or getattr(
@@ -505,20 +514,29 @@ async def _run_creation(
         )
     except DuplicateRequestError as error:
         await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
-        await _finish_key(db, key, "failed")
-        await _log(db, actor, "create_server", "failed", spec.hostname, error.message, service)
+        await _finish_key(db, key, "failed", account_id=account_id)
+        await _log(
+            db, actor, "create_server", "failed", spec.hostname, error.message, service,
+            account_id=account_id,
+        )
         await state.clear()
         return
     except (QuotaExceededError, InsufficientCreditsError) as error:
         await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
-        await _finish_key(db, key, "failed")
-        await _log(db, actor, "create_server", "failed", spec.hostname, error.message, service)
+        await _finish_key(db, key, "failed", account_id=account_id)
+        await _log(
+            db, actor, "create_server", "failed", spec.hostname, error.message, service,
+            account_id=account_id,
+        )
         await state.clear()
         return
     except AppError as error:
         await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
-        await _finish_key(db, key, "failed")
-        await _log(db, actor, "create_server", "failed", spec.hostname, error.message, service)
+        await _finish_key(db, key, "failed", account_id=account_id)
+        await _log(
+            db, actor, "create_server", "failed", spec.hostname, error.message, service,
+            account_id=account_id,
+        )
         await state.clear()
         return
     except Exception as error:  # pragma: no cover - jaring terakhir
@@ -527,12 +545,15 @@ async def _run_creation(
             progress_message,
             texts.error_message("Pembuatan gagal karena kesalahan tak terduga.", type(error).__name__),
         )
-        await _finish_key(db, key, "failed")
-        await _log(db, actor, "create_server", "failed", spec.hostname, type(error).__name__, service)
+        await _finish_key(db, key, "failed", account_id=account_id)
+        await _log(
+            db, actor, "create_server", "failed", spec.hostname, type(error).__name__, service,
+            account_id=account_id,
+        )
         await state.clear()
         return
 
-    await _finish_key(db, key, "done", server.uuid)
+    await _finish_key(db, key, "done", server.uuid, account_id)
     try:
         with db.begin() as session:
             repo.register_created_server(
@@ -546,6 +567,7 @@ async def _run_creation(
                 storage_size_gb=spec.storage_size_gb,
                 actor_kind=actor.kind,
                 actor_id=actor.id,
+                **({"account_id": account_id} if account_id else {}),
             )
     except Exception:  # pragma: no cover
         logger.exception("gagal mencatat registry server")
@@ -559,6 +581,7 @@ async def _run_creation(
         f"{server.uuid} {server.zone} {spec.plan} {spec.storage_size_gb}GB",
         service,
         target_id=server.uuid,
+        account_id=account_id,
     )
     await _finish_progress(
         progress_message,
@@ -568,7 +591,13 @@ async def _run_creation(
     await state.clear()
 
 
-def _register_blocking(db: Database, server: ServerDetail, spec: ServerSpec, actor: Actor) -> None:
+def _register_blocking(
+    db: Database,
+    server: ServerDetail,
+    spec: ServerSpec,
+    actor: Actor,
+    account_id: int | None = None,
+) -> None:
     try:
         with db.begin() as session:
             repo.register_created_server(
@@ -582,6 +611,7 @@ def _register_blocking(db: Database, server: ServerDetail, spec: ServerSpec, act
                 storage_size_gb=spec.storage_size_gb,
                 actor_kind=actor.kind,
                 actor_id=actor.id,
+                **({"account_id": account_id} if account_id else {}),
             )
     except Exception:  # pragma: no cover
         logger.exception("gagal mencatat registry server")
@@ -602,8 +632,10 @@ async def _finish_progress(message, text: str, markup=None) -> None:
         logger.exception("gagal mengirim hasil akhir pembuatan")
 
 
-async def _finish_key(db: Database, key: str, state_value: str, server_uuid: str = "") -> None:
-    await asyncio.to_thread(_finish_key_blocking, db, key, state_value, server_uuid)
+async def _finish_key(
+    db: Database, key: str, state_value: str, server_uuid: str = "", account_id: int | None = None
+) -> None:
+    await asyncio.to_thread(_finish_key_blocking, db, key, state_value, server_uuid, account_id)
 
 
 def _log_blocking(
@@ -616,6 +648,7 @@ def _log_blocking(
     service: UpCloudService,
     *,
     target_id: str = "",
+    account_id: int | None = None,
 ) -> None:
     try:
         with db.begin() as session:
@@ -630,6 +663,7 @@ def _log_blocking(
                 target_label=label,
                 message=message,
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
     except Exception:  # pragma: no cover
         logger.exception("gagal menulis log aktivitas")
@@ -645,6 +679,7 @@ async def _log(
     service: UpCloudService,
     *,
     target_id: str = "",
+    account_id: int | None = None,
 ) -> None:
     await asyncio.to_thread(
         _log_blocking,
@@ -656,12 +691,25 @@ async def _log(
         message,
         service,
         target_id=target_id,
+        account_id=account_id,
     )
 
 
-def _finish_key_blocking(db: Database, key: str, state_value: str, server_uuid: str = "") -> None:
+def _finish_key_blocking(
+    db: Database,
+    key: str,
+    state_value: str,
+    server_uuid: str = "",
+    account_id: int | None = None,
+) -> None:
     try:
         with db.begin() as session:
-            repo.finish_idempotent_action(session, key, state=state_value, server_uuid=server_uuid)
+            repo.finish_idempotent_action(
+                session,
+                key,
+                state=state_value,
+                server_uuid=server_uuid,
+                **({"account_id": account_id} if account_id else {}),
+            )
     except Exception:  # pragma: no cover
         logger.exception("gagal menutup kunci idempotensi")
