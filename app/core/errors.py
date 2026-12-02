@@ -68,6 +68,21 @@ class UpCloudError(AppError):
         super().__init__(message, detail=detail)
         self.status_code = status_code
         self.error_code = error_code
+        # Diisi client: jalur API dan cuplikan body galat. Tanpa ini, pesan
+        # seperti "tidak menemukan NOT_FOUND" tidak bisa ditindaklanjuti.
+        self.path: str | None = None
+        self.upstream: str | None = None
+
+    def dengan_konteks(self, path: str | None, upstream: str | None) -> "UpCloudError":
+        """Lampirkan jalur API + cuplikan respons upstream ke pesan galat."""
+        self.path = path
+        self.upstream = upstream
+        if path and path not in (self.detail or ""):
+            tambahan = f"Endpoint: {path}."
+            if upstream:
+                tambahan += f" Jawaban UpCloud: {upstream}"
+            self.detail = f"{self.detail} {tambahan}" if self.detail else tambahan
+        return self
 
 
 class UpCloudAuthError(UpCloudError):
@@ -288,6 +303,14 @@ _NAMA_OBJEK_404 = {
 
 
 _PETUNJUK_404 = {
+    "NOT_FOUND": (
+        "Kode ini generik: UpCloud tidak menyebut objek mana yang hilang, jadi "
+        "kemungkinan besar masalahnya di jalur API atau token, bukan di pilihan "
+        "zone/OS. Kirim /diagnosa — perintah itu memeriksa tiap endpoint dan "
+        "menunjuk mana yang gagal. Bila /list juga gagal, cek "
+        "UPCLOUD_API_BASE_URL (harus https://api.upcloud.com/1.3) dan "
+        "UPCLOUD_API_TOKEN di .env."
+    ),
     "SERVER_NOT_FOUND": (
         "VPS ini sudah tidak ada. Muat ulang daftar dari /list — data lama "
         "bisa tertinggal setelah VPS dihapus dari hub.upcloud.com."
@@ -302,10 +325,15 @@ _PETUNJUK_404 = {
 
 
 def _objek_404(error_code: str | None) -> str | None:
-    """Nama objek yang tidak ditemukan, dari kode galat UpCloud."""
+    """Nama objek yang tidak ditemukan, dari kode galat UpCloud.
+
+    Hanya kode yang dikenal yang diterjemahkan. Kode generik seperti
+    `NOT_FOUND` tidak memberi tahu objek apa pun, jadi dikembalikan `None`
+    agar pesan tidak berbunyi "tidak menemukan NOT_FOUND".
+    """
     if not error_code:
         return None
-    return _NAMA_OBJEK_404.get(error_code, error_code)
+    return _NAMA_OBJEK_404.get(error_code)
 
 
 def error_from_response(status_code: int, payload: Any) -> UpCloudError:

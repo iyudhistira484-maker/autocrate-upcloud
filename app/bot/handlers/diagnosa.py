@@ -1,10 +1,9 @@
-"""`/diagnosa` — periksa data UpCloud yang dipakai wizard.
+"""`/diagnosa` — periksa data UpCloud yang dipakai wizard & daftar VPS.
 
-Dibuat untuk kasus "pembuatan VPS selalu gagal 404": tanpa alat ini, satu-
-satunya cara menebak adalah membaca log server. Perintah ini memanggil API
-yang sama dengan wizard lalu melaporkan apa yang **kosong** atau **bentrok**,
-mis. zone yang tidak punya harga, template yang sudah ditarik, atau hostname
-yang sudah dipakai.
+Dibuat untuk kasus "pembuatan VPS selalu gagal 404". Tanpa alat ini, satu-
+satunya cara menebak adalah membaca log server. Perintah ini memanggil
+**setiap** endpoint satu per satu, sehingga jalur mana yang 404 bisa langsung
+ditunjuk — termasuk saat galatnya datang dari gateway, bukan dari API.
 """
 
 from __future__ import annotations
@@ -13,58 +12,99 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from app.bot import texts
-from app.core.errors import AppError
+from html import escape
+
+from app.core.errors import AppError, UpCloudError
 from app.upcloud.service import UpCloudService
 
 router = Router(name="diagnosa")
 
+# (label, jalur, kunci koleksi, kunci item)
+_ENDPOINT = (
+    ("Akun", "/account", None, None),
+    ("Zone", "/zone", "zones", "zone"),
+    ("Plan", "/plan", "plans", "plan"),
+    ("Template OS", "/storage/template", "storages", "storage"),
+    ("Harga", "/price", None, None),
+    ("Daftar VPS", "/server", "servers", "server"),
+)
+
 
 @router.message(Command("diagnosa", "diagnose"))
 async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
-    baris = ["<b>Diagnosa UpCloud</b>", ""]
-    try:
-        zona = [z for z in await service.list_zones() if z.public]
-        paket = [p for p in await service.list_plans() if p.current_offering]
-        templat = await service.list_templates()
-        buku = await service.get_price_book()
-    except AppError as error:
-        await message.answer(texts.error_message(error.message, error.detail))
-        return
+    baris = [
+        "<b>Diagnosa UpCloud</b>",
+        f"Endpoint dasar: <code>{escape(service.settings.upcloud_api_base_url)}</code>",
+        f"Token API    : {'terbaca' if service.settings.has_upcloud_token else 'KOSONG'}",
+        "",
+    ]
 
-    baris.append(f"Zone publik   : <code>{len(zona)}</code>")
-    baris.append(f"Plan aktif    : <code>{len(paket)}</code>")
-    baris.append(f"Template OS   : <code>{len(templat)}</code>")
-    baris.append(f"Data harga    : {'terbaca' if not buku.degraded else 'TIDAK terbaca'}")
-    baris.append("")
+    gagal: list[str] = []
+    for label, jalur, koleksi, item in _ENDPOINT:
+        try:
+            if koleksi is None:
+                await service.client.get(jalur)
+                baris.append(f"{label}: <b>OK</b>")
+            else:
+                data = await service.client.iter_all_pages(jalur, koleksi, item)
+                baris.append(f"{label}: <b>OK</b> ({len(data)})")
+                # Daftar VPS kosong itu normal; daftar referensi yang kosong tidak.
+                if not data and jalur != "/server":
+                    gagal.append(
+                        f"{label} kosong: API menjawab tanpa isi. Wizard tidak bisa "
+                        "menawarkan pilihan untuk bagian ini."
+                    )
+        except UpCloudError as error:
+            keterangan = error.error_code or "-"
+            if error.message:
+                keterangan = f"{keterangan} · {error.message}"
+            baris.append(f"{label}: <b>GAGAL</b> — {escape(keterangan)}")
+            if error.path:
+                baris.append(f"  {escape(error.path)}")
+            if error.upstream:
+                baris.append(f"  Jawaban: {escape(error.upstream)}")
+            gagal.append(label)
+        except AppError as error:
+            baris.append(f"{label}: <b>GAGAL</b> — {escape(error.message)}")
+            gagal.append(label)
 
-    # Zone tanpa harga: pembuatan di zone itu akan ditolak walau wizard lolos.
-    tanpa_harga = [z.id for z in zona if buku.zone(z.id) is None]
-    if tanpa_harga:
-        baris.append("<b>Zone tanpa data harga</b>")
-        baris.append(", ".join(f"<code>{z}</code>" for z in tanpa_harga))
-        baris.append("Jangan pilih zone ini sampai data harga terbaca.")
-        baris.append("")
+    if gagal:
+        baris += [
+            "",
+            "<b>Artinya</b>",
+            "Bot tidak bisa membaca data UpCloud di atas. Semua perintah "
+            "(termasuk /list dan /create) akan gagal selama ini terjadi.",
+            "",
+            "<b>Yang perlu diperiksa</b>",
+            "• <code>UPCLOUD_API_TOKEN</code> di <code>.env</code> masih valid "
+            "dan punya izin baca.",
+            "• <code>UPCLOUD_API_BASE_URL</code> = <code>https://api.upcloud.com/1.3</code>",
+            "(awalan <code>/1.3</code> wajib ada; tanpa itu semua jalur jadi 404).",
+            "• Container bisa keluar ke internet: "
+            "<code>docker compose exec autocrate curl -sI https://api.upcloud.com/1.3/account</code>",
+        ]
     else:
-        baris.append("Semua zone publik punya data harga. ✅")
-        baris.append("")
-
-    # Template per zone: template publik biasanya tanpa zone, tapi template
-    # privat (punya zone) hanya bisa di-clone di zone asalnya.
-    per_zona: dict[str, int] = {}
-    for template in templat:
-        kunci = template.zone or "semua zone"
-        per_zona[kunci] = per_zona.get(kunci, 0) + 1
-    if per_zona:
-        baris.append("<b>Template per zone</b>")
-        for kunci, jumlah in sorted(per_zona.items()):
-            baris.append(f"{kunci}: <code>{jumlah}</code>")
-
-    if not templat:
-        baris.append("")
-        baris.append(
-            "Tidak ada template publik. Pembuatan VPS tidak mungkin berhasil "
-            "sampai UpCloud mengembalikan daftar template."
-        )
+        baris += ["", "Semua data terbaca. ✅"]
+        try:
+            buku = await service.get_price_book()
+            zona = [z for z in await service.list_zones() if z.public]
+            tanpa_harga = [z.id for z in zona if buku.zone(z.id) is None]
+            if tanpa_harga:
+                baris += [
+                    "",
+                    "<b>Zone tanpa data harga</b>",
+                    ", ".join(f"<code>{z}</code>" for z in tanpa_harga),
+                    "Jangan pilih zone ini sampai data harga terbaca.",
+                ]
+            templat = await service.list_templates()
+            per_zona: dict[str, int] = {}
+            for template in templat:
+                kunci = template.zone or "semua zone"
+                per_zona[kunci] = per_zona.get(kunci, 0) + 1
+            if per_zona:
+                baris += ["", "<b>Template per zone</b>"]
+                baris += [f"{k}: <code>{n}</code>" for k, n in sorted(per_zona.items())]
+        except AppError:
+            pass
 
     await message.answer("\n".join(baris), disable_web_page_preview=True)
