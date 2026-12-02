@@ -3,7 +3,7 @@
 # autocrate-upcloud — satu image untuk dashboard web dan bot Telegram.
 # Multi-stage: dependensi dibangun di builder, runtime hanya berisi venv + app.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -18,7 +18,7 @@ COPY requirements.txt ./
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
 
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 # Versi image; diisi workflow rilis dari tag. Dipakai `/healthz` bila paket
 # tidak terpasang sebagai distribusi (kasus normal di dalam image).
