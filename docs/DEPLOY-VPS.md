@@ -130,13 +130,22 @@ Lalu buka port itu di **semua lapisan firewall** yang ada. Jangan berhenti di
 bawaan yang **menolak lebih dulu**, sehingga `ufw allow` tidak berpengaruh.
 
 ```bash
-# 1) lihat aturan yang berlaku dan cari baris REJECT/DROP penutup
-iptables -L INPUT -n --line-numbers
-# 2) sisipkan tepat SEBELUM baris penolak itu (ganti N dengan nomornya)
-iptables -I INPUT N -p tcp --dport 8000 -j ACCEPT
-# 3) simpan agar tetap ada setelah reboot
-apt install -y iptables-persistent && iptables-save > /etc/iptables/rules.v4
+# 1) apakah aturannya sudah ada? (tidak akan menjalankan apa pun bila ada)
+iptables -C INPUT -p tcp --dport 8000 -j ACCEPT 2>/dev/null \
+  && echo "sudah ada, tidak perlu ditambah" \
+  || iptables -I INPUT 1 -p tcp --dport 8000 -j ACCEPT
+
+# 2) simpan agar tetap ada setelah reboot
+iptables-save > /etc/iptables/rules.v4
+apt install -y iptables-persistent
 ```
+
+Sisipkan di **posisi 1** — cukup aman untuk satu port layanan, dan menghindari
+menebak nomor baris `REJECT`. Perintah di atas idempoten: dijalankan dua kali
+tidak membuat aturan ganda.
+
+> **Jangan mengetik `N` apa adanya.** `iptables -I INPUT N …` dengan huruf `N`
+> akan gagal dengan `Invalid rule number 'N'`. Itu placeholder, bukan perintah.
 
 Kalau memakai `ufw` (Debian/Ubuntu polos), cukup:
 
