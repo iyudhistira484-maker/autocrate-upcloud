@@ -267,6 +267,33 @@ Bila setelah update masih muncul 404, pesannya kini menyebut zona + plan +
 template sehingga penyebabnya bisa ditunjuk langsung (mis. plan tidak tersedia
 di zona itu, atau token tidak punya akses ke zona tersebut).
 
+## [1.2.4] — 2026-12-02
+
+Laporan lanjutan: pesan "Sumber daya tidak ditemukan… kemungkinan sudah
+dihapus" **masih** muncul saat membuat VPS. Pesan lama itu menyembunyikan
+penyebabnya, jadi dua hal diperbaiki sekaligus: pesannya, dan alurnya.
+
+### Diperbaiki
+
+- **VPS yang sudah tercipta tidak lagi dilaporkan gagal.** `wait_for_state`
+  dulu langsung menyerah pada 404 pertama saat polling status, padahal server
+  baru sering belum terbaca beberapa detik setelah `202 Accepted`. Sekarang 404
+  ditoleransi sampai batas waktu; bila VPS ternyata ada, bot mengirim "VPS
+  sebenarnya sudah jadi" beserta UUID, zone, plan, status, dan IP — bukan
+  menyuruh membuat ulang.
+- **404 menyebut objek yang hilang**, dari `error_code` UpCloud:
+  `SERVER_NOT_FOUND` → VPS, `STORAGE_NOT_FOUND` → storage/template,
+  `ZONE_NOT_FOUND` → zone. Kalimat "kemungkinan sudah dihapus" tidak dipakai
+  lagi; ada tes yang mengunci ini.
+- **Penolakan kuota menyebut angka nyata** (VPS aktif vs `MAX_SERVERS`),
+  bukan "muat ulang daftar VPS".
+
+### Ditambahkan
+
+- **`/diagnosa`** — memeriksa API yang sama dengan wizard: jumlah zone, plan,
+  template, keterbacaan data harga, zone tanpa data harga, dan sebaran template
+  per zone. Dipakai untuk menunjuk penyebab kegagalan tanpa membaca log.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
