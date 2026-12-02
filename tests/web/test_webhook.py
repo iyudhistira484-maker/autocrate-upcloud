@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from app.core.config import Settings
 from app.web.app import BotWebhookParts, build_web_app
 from tests.bot.fake_session import RecordingSession
+from tests.web.route_paths import route_paths
 
 SECRET = "rahasia-webhook-uji-1234567890"
 PATH = "/tg/uji-rahasia"
@@ -87,7 +88,7 @@ def _post(client: TestClient, payload: dict, *, secret: str | None = SECRET, pat
 
 
 def test_path_rahasia_didaftarkan_sebagai_route(hook_client, hook_app) -> None:
-    paths = {route.path for route in hook_app.routes if hasattr(route, "path")}
+    paths = route_paths(hook_app)
     assert "/{path:path}" in paths
 
 
@@ -162,7 +163,7 @@ def test_startup_tetap_jalan_walau_telegram_tidak_terhubung(hook_app, hook_clien
 
 
 def test_route_webhook_hanya_ada_bila_diaktifkan(web_app) -> None:
-    paths = {getattr(route, "path", "") for route in web_app.routes}
+    paths = route_paths(web_app)
     assert "/{path:path}" not in paths
 
 

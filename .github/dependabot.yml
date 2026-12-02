@@ -26,7 +26,7 @@ updates:
         applies-to: version-updates
         update-types: ["patch", "minor"]
     labels:
-      - dependensi
+      - dependencies
 
   - package-ecosystem: github-actions
     directory: "/"
@@ -36,7 +36,7 @@ updates:
     commit-message:
       prefix: "ci"
     labels:
-      - dependensi
+      - dependencies
 
   - package-ecosystem: docker
     directory: "/"
@@ -46,4 +46,4 @@ updates:
     commit-message:
       prefix: "docker"
     labels:
-      - dependensi
+      - dependencies

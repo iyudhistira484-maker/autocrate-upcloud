@@ -34,8 +34,15 @@ def test_yaml_valid_dan_triggers_benar(workflow: dict) -> None:
     assert triggers["push"]["branches"] == ["main"]
 
 
-def test_tiga_pekerjaan_wajib_ada(workflow: dict) -> None:
-    assert set(workflow["jobs"]) == {"test", "image", "deploy-files"}
+def test_pekerjaan_wajib_ada(workflow: dict) -> None:
+    assert set(workflow["jobs"]) == {"test", "image", "deploy-files", "audit"}
+
+
+def test_audit_dependensi_menjalankan_pip_audit(workflow: dict) -> None:
+    langkah = workflow["jobs"]["audit"]["steps"]
+    skrip = "\n".join(str(item.get("run", "")) for item in langkah)
+    assert "pip-audit" in skrip
+    assert "requirements.txt" in skrip
 
 
 def test_image_dibangun_setelah_tes_lulus(workflow: dict) -> None:
