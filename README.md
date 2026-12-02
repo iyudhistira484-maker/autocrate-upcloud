@@ -48,6 +48,7 @@ Upgrade instalasi lama (satu akun → multi-akun):
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
 | [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
 | [`docs/STAGE-7.md`](docs/STAGE-7.md) | hasil Tahap 7: CI, `/readyz`, perbaikan IP di balik proxy, sinkronisasi dokumen |
+| [`docs/DEPLOY-VPS.md`](docs/DEPLOY-VPS.md) | **deploy ke VPS dari nol**: 3 jalur (coba cepat, https+Caddy, systemd), checklist pasca-pasang |
 | [`docs/PEMULIHAN.md`](docs/PEMULIHAN.md) | runbook: lupa sandi, database rusak/restore, token gagal didekripsi, bot mati, backup harian |
 | [`docs/RILIS.md`](docs/RILIS.md) | cara merilis versi baru: bump, changelog, tag, verifikasi |
 | [`CHANGELOG.md`](CHANGELOG.md) | riwayat versi: fitur, 24 bug yang diperbaiki, keputusan produk, batasan |

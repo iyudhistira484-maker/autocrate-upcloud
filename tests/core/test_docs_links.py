@@ -82,6 +82,12 @@ def test_tiga_dokumen_bantuan_saling_merujuk() -> None:
     assert "PEMULIHAN.md" in triage, "TROUBLESHOOTING harus menunjuk runbook pemulihan"
     assert "TROUBLESHOOTING.md" in pulih, "PEMULIHAN harus menunjuk TROUBLESHOOTING"
     assert "PEMULIHAN.md" in pasang, "INSTALL-UBUNTU harus menunjuk runbook pemulihan"
+
+    deploy = (ROOT / "docs" / "DEPLOY-VPS.md").read_text(encoding="utf-8")
+    assert "TROUBLESHOOTING.md" in deploy
+    assert "PEMULIHAN.md" in deploy
+    assert "DEPLOY-VPS.md" in pasang, "INSTALL-UBUNTU harus menunjuk panduan deploy"
+    assert "INSTALL-UBUNTU.md" in deploy, "DEPLOY-VPS harus menunjuk panduan rinci"
     assert "TROUBLESHOOTING.md" in pasang, "INSTALL-UBUNTU harus menunjuk troubleshooting"
 
 
