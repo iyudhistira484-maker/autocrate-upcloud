@@ -294,6 +294,30 @@ penyebabnya, jadi dua hal diperbaiki sekaligus: pesannya, dan alurnya.
   template, keterbacaan data harga, zone tanpa data harga, dan sebaran template
   per zone. Dipakai untuk menunjuk penyebab kegagalan tanpa membaca log.
 
+## [1.2.5] — 2026-12-02
+
+Pesan galat berbunyi **"UpCloud tidak menemukan NOT\_FOUND (404)."** — muncul
+bahkan untuk `/list`. Karena `/list` tidak memakai zone/plan/template,
+kegagalannya bukan soal pilihan wizard: hampir semua panggilan API yang 404.
+
+### Diperbaiki
+
+- **Kode galat generik tidak lagi di-echo.** Bug v1.2.4 menerjemahkan kode yang
+  tidak dikenal menjadi dirinya sendiri, jadi `NOT_FOUND` tampil sebagai
+  "tidak menemukan NOT_FOUND". Sekarang dijelaskan bahwa kode generik biasanya
+  berarti jalur API atau token, bukan pilihan zone/OS.
+- **Setiap galat membawa endpoint + cuplikan jawaban UpCloud** (mis.
+  `Endpoint: /server. Jawaban UpCloud: 404 page not found`). Ini membedakan 404
+  dari API dengan 404 dari gateway/proxy — penanganannya berbeda. Body dipotong
+  160 karakter dan disembunyikan bila memuat kata "token".
+
+### Diubah
+
+- **`/diagnosa` memanggil tiap endpoint satu per satu** (akun, zone, plan,
+  template, harga, daftar VPS) dan melaporkan OK/GAGAL beserta jalur dan
+  jawabannya. Sebelumnya memakai cache service sehingga kegagalan hanya tampil
+  sebagai satu pesan generik. `/server` kosong tidak dianggap gagal.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
