@@ -117,7 +117,13 @@ mengubah `docker-compose.yml`, tidak perlu mengurus firewall. Untuk cara ini
 
 Bila muncul `Permission denied (publickey)`: itu artinya langkah ini
 **dijalankan di dalam VPS**, bukan di laptop. Keluar dulu (`exit`), lalu
-jalankan dari terminal komputer Anda sendiri.
+jalankan dari terminal komputer Anda sendiri. Bila tetap ditolak dari laptop,
+berarti kunci privat yang dipakai membuat instance tidak ada di mesin itu —
+lewati tunnel dan pakai cara 3b.
+
+> **Jangan jalankan `docker compose` sebagai pengguna biasa.** `.env` bermode
+> `600` milik root, sehingga `ubuntu` akan mendapat
+> `open .env: permission denied`. Selalu sebagai root, atau awali dengan `sudo`.
 
 **Cara 3b — buka port 8000 ke jaringan.**
 
@@ -125,9 +131,16 @@ jalankan dari terminal komputer Anda sendiri.
 sed -i 's|"127.0.0.1:8000:8000"|"8000:8000"|' docker-compose.yml
 ```
 
-Lalu buka port itu di **semua lapisan firewall** yang ada. Jangan berhenti di
-`ufw` saja: banyak image cloud (Oracle, AWS, GCP) memakai aturan `iptables`
-bawaan yang **menolak lebih dulu**, sehingga `ufw allow` tidak berpengaruh.
+Lalu buka port itu di **semua lapisan firewall** yang ada. Banyak image cloud
+memasang aturan `iptables` bawaan yang bisa **menolak lebih dulu**, sehingga
+`ufw allow` saja tidak berpengaruh. Periksa dulu, jangan berasumsi:
+
+```bash
+iptables -L INPUT -n --line-numbers | head -20
+```
+
+Image Ubuntu Oracle Cloud, misalnya, sudah membuka port 80/443 (bukan 8000)
+dan memakai `policy DROP` — periksa nomor portnya di keluaran itu.
 
 ```bash
 # 1) apakah aturannya sudah ada? (tidak akan menjalankan apa pun bila ada)
@@ -234,6 +247,17 @@ menjangkau aplikasi.
 
 Jangan jalankan keduanya: Telegram hanya mengizinkan satu mekanisme per token.
 
+Bila bot tampak diam, **baca lognya** — nama service-nya `bot`, bukan nama
+container:
+
+```bash
+docker compose logs --tail=30 bot      # benar
+docker compose logs autocrate-bot      # SALAH: "no such service"
+```
+
+Diam tanpa galat hampir selalu berarti id Telegram Anda belum masuk
+`ALLOWED_TELEGRAM_IDS` (nilai bawaan `123456789` adalah contoh).
+
 ---
 
 ## Jalur C — tanpa Docker (systemd)
@@ -309,6 +333,18 @@ Setelah yakin tampilannya benar:
 sed -i 's/^DRY_RUN=.*/DRY_RUN=false/' .env
 docker compose up -d
 ```
+
+**`docker compose up -d` saja tidak menerapkan perubahan `DRY_RUN`.** Variabel
+itu dibaca saat aplikasi mulai, dan container lama tidak dibuat ulang karena
+image-nya tidak berubah. Selalu pastikan container benar-benar berganti:
+
+```bash
+docker compose up -d
+docker compose ps                          # umur container harus beberapa detik
+curl -sS http://127.0.0.1:8000/healthz     # harus "dry_run": false
+```
+
+Bila `dry_run` masih `true`, pakai `docker compose up -d --force-recreate`.
 
 Mulai dari membuat **satu** VPS kecil, lalu hapus. Baru setelah itu dipakai
 sehari-hari.
