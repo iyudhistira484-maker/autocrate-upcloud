@@ -253,6 +253,20 @@ prioritas berubah, pekerjaan yang sudah ada tetap berguna.
 
 ## 7. Tahap 1 — yang sudah dikerjakan
 
+> **Pemetaan nomor.** Dokumen ini memakai dua penomoran yang berbeda:
+> nomor **bagian** (`## 7`, `## 8`, …) dan nomor **tahap** rencana di §5.
+> Sejak Tahap 3 (CRUD akun di web) dikerjakan menyusul bersama Tahap 1–2 dan
+> dicatat di §8, judul bagian memakai nomor tahap yang sebenarnya:
+>
+> | Tahap (§5) | Bagian dokumen |
+> |---|---|
+> | 1 — Fondasi | §7 |
+> | 2 — Rute per akun | §8 |
+> | 3 — CRUD akun di web | §8 (bagian "Halaman akun", dikerjakan menyusul) |
+> | 4 — Bot Telegram | §9 |
+> | 5 — Log lintas akun | §10 |
+> | 6 — Dokumentasi & panduan upgrade | §11 |
+
 | Berkas | Isi |
 |---|---|
 | `app/db/models.py` | `UpCloudAccount`, `SchemaMeta`, `SCHEMA_VERSION = 2`, `DEFAULT_ACCOUNT_ID`; kolom `account_id` di `presets`, `activity_logs`, `created_servers`, `settings`, `idempotency_keys`, `bot_sessions`; unique preset menjadi `(account_id, name)` |
@@ -421,7 +435,7 @@ lagi mengurangi sisa kuota, tetapi tetap memakai slot `MAX_SERVERS`
 (`is_active`). Lihat `ServerSummary.consumes_quota` dan
 `test_vps_stopped_tidak_memakai_kuota_tapi_tetap_memakai_slot`.
 
-## 9. Tahap 3 — multi-akun di bot Telegram
+## 9. Tahap 4 — multi-akun di bot Telegram
 
 Satu bot melayani beberapa akun; pemilihan akun per chat, bukan per pengguna
 (sebuah chat bisa dipakai bergantian, dan pilihan harus jelas untuk chat itu).
@@ -502,8 +516,19 @@ Skenario kunci salah juga diuji: halaman menampilkan pesan "Token akun tidak bis
 didekripsi: ACCOUNTS_ENCRYPTION_KEY berbeda dari saat token disimpan" (409),
 persis seperti yang dijanjikan panduan §5.
 
-### Belum dikerjakan (Tahap 3–6)
+### Status rencana multi-akun
 
-CRUD akun di web sudah ada (bagian dari Tahap 3 rencana awal); yang tersisa:
-pemilih akun dan `account_id` di bot Telegram, halaman Log lintas akun, dan
-panduan upgrade untuk instalasi berjalan.
+Keenam tahap di §5 **selesai dan sudah di `main`**:
+
+| Tahap | Isi | PR |
+|---|---|---|
+| 1 | Fondasi: model akun, enkripsi, migrasi v1→v2, `AccountRegistry` | #4 |
+| 2 | Rute `/a/{slug}/…`, redirect URL lama, pemilih akun, kapasitas | #4 |
+| 3 | CRUD akun di web (`/accounts`, uji token, aktif/nonaktif, bawaan) | #4 |
+| 4 | Bot Telegram: `/akun` + `account_id` di semua jalur | #5 |
+| 5 | Log lintas akun (`?akun=semua` + penanda akun) | #6 |
+| 6 | `docs/UPGRADE-MULTI-AKUN.md` | #6 |
+
+Yang **belum** ada dan bukan bagian rencana awal (kandidat berikutnya bila
+dibutuhkan): halaman Log mengingat pilihan `?akun=semua`, dan pemilih akun di
+halaman detail server.
