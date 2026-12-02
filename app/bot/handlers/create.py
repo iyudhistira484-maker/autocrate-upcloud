@@ -64,7 +64,6 @@ async def _mulai_wizard(
     try:
         zones = [zone for zone in await service.list_zones() if zone.public]
         plans = [plan for plan in await service.list_plans() if plan.current_offering]
-        templates = await service.list_templates()
     except AppError as error:
         await _kirim(edit, message, texts.error_message(error.message, error.detail), None)
         return
@@ -74,8 +73,7 @@ async def _mulai_wizard(
         masalah = "Tidak ada zone publik yang tersedia dari UpCloud."
     elif not plans:
         masalah = "Tidak ada plan yang ditawarkan UpCloud."
-    elif not templates:
-        masalah = "Tidak ada template OS publik yang tersedia dari UpCloud."
+
     if masalah:
         await _kirim(edit, message, masalah, None)
         return
@@ -137,7 +135,7 @@ async def cb_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudSe
     cheapest_hint = None
     if general:
         cheapest = min(general, key=lambda p: (p.core_number, p.memory_mb))
-        templates = await service.list_templates()
+        templates = await service.list_templates(zone=zone_id)
         linux = next((t for t in templates if not t.is_windows), templates[0] if templates else None)
         if linux is not None:
             estimate = await service.estimate_cost(
@@ -199,7 +197,10 @@ async def cb_plan(callback: CallbackQuery, state: FSMContext, service: UpCloudSe
         await safe_answer(callback, "Plan tidak tersedia", alert=True)
         return
     data = await state.get_data()
-    templates = await service.list_templates()
+    templates = await service.list_templates(zone=str(data.get("zone", "")) or None)
+    if not templates:
+        await safe_answer(callback, "Tidak ada template untuk zona ini", alert=True)
+        return
     await state.update_data(plan=plan.name, page=0)
     await state.set_state(CreateFlow.os)
     await safe_answer(callback)
@@ -217,7 +218,7 @@ async def cb_plan(callback: CallbackQuery, state: FSMContext, service: UpCloudSe
 async def cb_os_page(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
     page = int(callback.data.rsplit(":", 1)[1])
     data = await state.get_data()
-    templates = await service.list_templates()
+    templates = await service.list_templates(zone=str(data.get("zone", "")) or None)
     await state.update_data(page=page)
     await safe_answer(callback)
     await edit_or_send(

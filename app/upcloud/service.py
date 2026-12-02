@@ -190,7 +190,28 @@ class UpCloudService:
 
         return await self.cache.get_or_load("plans", loader, refresh=refresh)
 
-    async def list_templates(self, *, refresh: bool = False, public_only: bool = True) -> list[Template]:
+    async def list_templates(
+        self,
+        *,
+        refresh: bool = False,
+        public_only: bool = True,
+        zone: str | None = None,
+    ) -> list[Template]:
+        """Template yang bisa dipakai, bila perlu hanya untuk satu zona.
+
+        Template storage punya `zone`: clone lintas zona tidak diizinkan UpCloud
+        dan menjawab 404. Menawarkan template dari zona lain adalah cara paling
+        mudah membuat pengguna gagal tanpa sebab yang jelas.
+        """
+        semua = await self.list_templates_semua(refresh=refresh, public_only=public_only)
+        if not zone:
+            return semua
+        return [t for t in semua if not t.zone or t.zone == zone]
+
+    async def list_templates_semua(
+        self, *, refresh: bool = False, public_only: bool = True
+    ) -> list[Template]:
+        """Seluruh template, tanpa saringan zona."""
         async def loader() -> list[Template]:
             payload = await self.client.get("/storage/template")
             raw = payload.get("storages") if isinstance(payload.get("storages"), dict) else {}
@@ -603,6 +624,24 @@ class UpCloudService:
                 response = await self.client.post("/server", json=payload)
             except DuplicateRequestError:
                 raise
+            except UpCloudNotFoundError as error:
+                # 404 saat MEMBUAT server bukan berarti "server sudah dihapus".
+                # Hampir selalu: template tidak tersedia di zona yang dipilih,
+                # atau nama item harga/plan tidak dikenal di zona itu.
+                raise UpCloudNotFoundError(
+                    status_code=error.status_code,
+                    error_code=error.error_code,
+                    langkah="membuat server",
+                    konteks=(
+                        f"zona {spec.zone}, plan {spec.plan}, "
+                        f"template {spec.template_uuid}"
+                    ),
+                    petunjuk=(
+                        "Template OS hanya bisa dipakai di zona tempat ia tersedia, "
+                        "dan harga plan harus ada di zona itu. Coba zona lain, "
+                        "atau pilih template lain."
+                    ),
+                ) from error
             except UpCloudError:
                 # Jangan retry. Cek apakah server ternyata sudah terbuat.
                 existing = await self.find_server_by_hostname(spec.hostname)

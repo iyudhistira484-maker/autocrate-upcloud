@@ -192,7 +192,12 @@ class Template:
             size_gb=_as_int(item.get("size")),
             license_hourly=_as_float(item.get("license")),
             state=str(item.get("state") or ""),
+            # `template_type` menentukan cloud-init; `type` pada API adalah
+            # "template" untuk semua template sehingga tidak bisa dipakai.
             template_type=str(item["template_type"]) if item.get("template_type") else None,
+            # Zona asal storage template. Bila terisi, template hanya bisa
+            # di-clone di zona yang sama — inilah penyebab 404 saat membuat VPS
+            # di zona yang tidak punya salinan template tersebut.
             zone=str(zone) if zone else None,
         )
 

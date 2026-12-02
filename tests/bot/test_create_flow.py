@@ -287,3 +287,60 @@ async def test_kunci_idempotensi_mencegah_dua_pembuatan_dari_state_sama(harness)
     await harness.click("act:create:confirm")
 
     assert harness.service.dry_state.count_active() == 1
+
+
+# ---------------------------------------------------------------------------
+# 404 saat membuat server (template/zona tidak cocok)
+# ---------------------------------------------------------------------------
+async def test_404_saat_membuat_menyebut_zona_dan_template(harness) -> None:
+    """Pesan lama "Kemungkinan sudah dihapus" menyesatkan saat MEMBUAT VPS.
+
+    Penyebab nyatanya: template hanya bisa di-clone di zona asalnya, atau harga
+    plan tidak tersedia di zona itu.
+    """
+    from app.core.errors import UpCloudNotFoundError
+    from tests.bot.harness import BotHarness
+
+    # DRY_RUN harus mati agar jalur nyata (POST /server) yang diuji.
+    nyata = BotHarness(
+        harness.settings.model_copy(update={"dry_run": False}), harness.service, harness.db
+    )
+    nyata.service.settings = nyata.settings
+    nyata.service.dry_run = False
+    harness = nyata
+
+    await walk_to_summary(harness)
+    harness.service.client.fail(
+        "POST", "/server",
+        UpCloudNotFoundError(status_code=404, error_code="ZONE_DOES_NOT_EXIST"),
+    )
+    await harness.click("act:create:confirm")
+
+    teks = harness.all_text()
+    assert "saat membuat server" in teks
+    assert "fi-hel1" in teks, "zona tidak disebut"
+    assert "tidak ditemukan" in teks.lower() or "menolak" in teks.lower()
+    assert "sudah dihapus" not in teks, "pesan lama masih muncul"
+    assert "template" in teks.lower()
+
+
+async def test_template_disaring_per_zona(harness) -> None:
+    """Tombol OS hanya memuat template yang tersedia di zona terpilih."""
+    from tests.conftest import load_fixture
+
+    data = load_fixture("templates.json")
+    semua = {
+        item["uuid"]: item.get("zone")
+        for item in data["storages"]["storage"]
+        if item.get("access") == "public"
+    }
+    await harness.send("/create")
+    await harness.click("act:zone:fi-hel1")
+    await harness.click("act:plan:1xCPU-1GB")
+    tombol = [cb for row in harness.last_markup_rows() for _l, cb in row]
+    ditawarkan = {cb.split(":")[-1] for cb in tombol if cb.startswith("act:os:")}
+    assert ditawarkan, "tidak ada template ditawarkan"
+    for uuid in ditawarkan:
+        assert semua[uuid] in (None, "fi-hel1"), (
+            f"template {uuid} dari zona {semua[uuid]} ditawarkan untuk fi-hel1"
+        )

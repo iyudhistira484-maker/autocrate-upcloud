@@ -326,10 +326,17 @@ async def _create_page_context(
     try:
         zones = [zone for zone in await service.list_zones() if zone.public]
         plans = [plan for plan in await service.list_plans() if plan.current_offering]
-        templates = await service.list_templates()
+        # Template disaring mengikuti zona yang sedang dipilih pada formulir
+        # (atau zona default). Clone lintas zona menjawab 404 di UpCloud, jadi
+        # menawarkan template dari zona lain hanya menjebak pengguna.
+        zona_form = str(form.get("zone") or "") or None
+        if zona_form is None and zones:
+            zona_form = zones[0].id
+        templates = await service.list_templates(zone=zona_form)
         context["zones"] = zones
         context["plans"] = plans
         context["templates"] = templates
+        context["template_zone"] = zona_form
         context["families"] = sorted({plan.family for plan in plans})
         if not form.get("zone") and not zones:
             context["load_error"] = "Tidak ada zone publik yang tersedia dari UpCloud."

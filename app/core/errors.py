@@ -113,13 +113,32 @@ class UpCloudNotFoundError(UpCloudError):
     code = "UPCLOUD_NOT_FOUND"
     http_status = 404
 
-    def __init__(self, *, status_code: int | None = 404, error_code: str | None = None) -> None:
-        super().__init__(
-            "Sumber daya tidak ditemukan di UpCloud.",
-            status_code=status_code,
-            error_code=error_code,
-            detail="Kemungkinan sudah dihapus. Muat ulang daftar VPS.",
-        )
+    def __init__(
+        self,
+        *,
+        status_code: int | None = 404,
+        error_code: str | None = None,
+        langkah: str | None = None,
+        konteks: str | None = None,
+        petunjuk: str | None = None,
+    ) -> None:
+        """Pesan menyesuaikan konteks.
+
+        Saat **membuat** server, 404 bukan berarti "sudah dihapus" — penyebab
+        nyatanya template/zona yang tidak cocok. Pesan lama membuat pengguna
+        mencari-cari server yang tidak pernah ada.
+        """
+        if langkah:
+            pesan = f"UpCloud menolak saat {langkah} (404)."
+            bagian = [
+                f"Yang dikirim: {konteks}." if konteks else "",
+                petunjuk or "Periksa zona, plan, dan template OS yang dipilih.",
+            ]
+            detail = " ".join(b for b in bagian if b)
+        else:
+            pesan = "Sumber daya tidak ditemukan di UpCloud."
+            detail = "Kemungkinan sudah dihapus. Muat ulang daftar VPS."
+        super().__init__(pesan, status_code=status_code, error_code=error_code, detail=detail)
 
 
 class UpCloudConflictError(UpCloudError):
