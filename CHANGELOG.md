@@ -99,6 +99,50 @@ Perbaikan bug yang bisa membuat VPS yatim, plus runbook pemulihan.
 
 Tidak ada perubahan skema, tidak ada variabel baru.
 
+## [1.1.2] — 2026-12-02
+
+Perbaikan tiga jebakan pemasangan baru dan panduan deploy langkah-demi-langkah.
+**Disarankan update bila Anda pernah gagal login padahal sandi benar.**
+
+### Diperbaiki
+
+- **Login mustahil lewat http bila `PUBLIC_BASE_URL` memakai https.** Cookie
+  sesi dikirim dengan atribut `Secure`, browser membuangnya di atas http, lalu
+  `POST /login` ditolak **403 "Sesi kedaluwarsa atau token keamanan tidak
+  cocok"** meskipun sandi benar. Dua pengaturan baru:
+  `ALLOW_INSECURE_HTTP=true` (mematikan HSTS sekaligus cookie `Secure`) dan
+  `SESSION_COOKIE_SECURE=false`. Kombinasi `https` + `ALLOW_INSECURE_HTTP=true`
+  kini dilaporkan saat startup, bukan gagal diam-diam.
+- **HSTS dikirim untuk host http**, memaksa browser mengingat https pada host
+  yang tidak punya TLS.
+- **Pemasangan baru dengan multi-akun aktif tetapi belum ada akun** menjawab
+  **404 "Akun tidak ditemukan"** di halaman utama — terbaca seperti aplikasi
+  rusak. Kini dialihkan `303` ke `/accounts` (halaman Akun). `/metrics`,
+  `/healthz`, `/readyz`, `/login`, `/logout`, dan `/static` tetap tidak
+  dialihkan.
+- `check-config` melaporkan nilai contoh `.env.example`
+  (`ganti-dengan-token-upcloud`) sebagai **"belum diisi (masih contoh)"**,
+  bukan "terisi" yang menyesatkan.
+
+### Ditambahkan
+
+- **`scripts/setup_env.py`**: menyiapkan `.env` pemasangan baru — sandi admin
+  diminta tersembunyi lalu di-hash, `SESSION_SECRET` dan
+  `ACCOUNTS_ENCRYPTION_KEY` dibuat acak dan dijamin berbeda, `ALLOWED_HOSTS`
+  dan `PUBLIC_BASE_URL` diisi dari domain, cookie `Secure`/HSTS dimatikan
+  otomatis untuk akses http, `chmod 600`, tidak menimpa `.env` yang ada, dan
+  diakhiri `check-config`.
+- **`docs/DEPLOY-VPS.md`**: panduan deploy dari VPS kosong — tiga jalur (coba
+  cepat `http://IP:8000`, produksi https dengan Caddy, systemd tanpa Docker),
+  prasyarat token, checklist lima pemeriksaan pasca-pasang, langkah
+  `DRY_RUN=false`, prosedur update, dan penjelasan penyebab login 403.
+
+### Catatan upgrade dari 1.1.1
+
+Tidak ada perubahan skema. Bila Anda memakai **http** (IP:8000): set
+`ALLOW_INSECURE_HTTP=true` dan `SESSION_COOKIE_SECURE=false`. Bila memakai
+**https**: tidak ada yang perlu diubah.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
