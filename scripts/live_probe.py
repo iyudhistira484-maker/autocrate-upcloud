@@ -203,6 +203,24 @@ async def _jalankan(settings: Settings, laporan: Laporan) -> None:
                     )
 
 
+def _cetak_ringkas(laporan: Laporan) -> None:
+    """Ringkasan aman untuk ditempel ke chat/tiket.
+
+    Hanya nama pemeriksaan, status OK/CEK, dan jumlah. **Tidak ada nilai** sama
+    sekali (harga, ukuran disk, jumlah server), jadi tidak ada risiko
+    kebocoran saat hasilnya diunggah ke tempat publik.
+    """
+    ok = sum(1 for item in laporan.baris if item.ok)
+    total = len(laporan.baris)
+    print("--- ringkasan aman untuk ditempel ---")
+    print(f"waktu: {laporan.waktu}")
+    print(f"hasil: {ok}/{total} sesuai harapan")
+    for item in laporan.baris:
+        print(f"{'OK ' if item.ok else 'CEK'} {item.nama}")
+    if laporan.gagal:
+        print(f"\n{len(laporan.gagal)} perlu dicek. Jalankan tanpa --ringkas untuk detailnya.")
+
+
 def _tulis_laporan(laporan: Laporan, path: Path) -> None:
     baris = [
         "# Hasil uji ke UpCloud nyata",
@@ -235,14 +253,22 @@ async def main() -> int:
         metavar="BERKAS",
         help="tulis laporan markdown ke berkas (mis. docs/LIVE-PROBE.md)",
     )
+    parser.add_argument(
+        "--ringkas",
+        action="store_true",
+        help="cetak ringkasan tanpa nilai apa pun (aman ditempel ke chat)",
+    )
     args = parser.parse_args()
 
     settings = _settings()
     laporan = Laporan(waktu=datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"))
     await _jalankan(settings, laporan)
 
-    for item in laporan.baris:
-        print(f"{'OK  ' if item.ok else 'CEK '} {item.nama}: {item.nilai}")
+    if args.ringkas:
+        _cetak_ringkas(laporan)
+    else:
+        for item in laporan.baris:
+            print(f"{'OK  ' if item.ok else 'CEK '} {item.nama}: {item.nilai}")
     if args.write_report:
         args.write_report.parent.mkdir(parents=True, exist_ok=True)
         _tulis_laporan(laporan, args.write_report)

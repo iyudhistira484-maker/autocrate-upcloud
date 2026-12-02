@@ -23,12 +23,33 @@ mencetak nilainya; `tests/core/test_live_probe.py` menjaga kedua janji itu.
 
 ```bash
 export UPCLOUD_API_TOKEN=ucat_...        # token baca-saja
-python scripts/live_probe.py             # ringkasan di layar
-python scripts/live_probe.py --write-report docs/LIVE-PROBE.md
+python -m scripts.live_probe                    # detail di layar
+python -m scripts.live_probe --ringkas          # tanpa nilai: aman ditempel ke chat
+python -m scripts.live_probe --write-report docs/LIVE-PROBE.md
 ```
 
 Kode keluar `1` bila ada pemeriksaan yang tidak sesuai harapan, jadi bisa dipakai
 di cron/CI.
+
+#### Kalau hasilnya mau dikirim ke orang lain (atau ke chat)
+
+Pakai `--ringkas`. Keluarannya **hanya nama pemeriksaan + status OK/CEK**,
+tanpa satu pun nilai — tidak ada harga, jumlah server, ukuran disk, maupun
+token. Contoh:
+
+```
+--- ringkasan aman untuk ditempel ---
+waktu: 2026-12-02 06:10 UTC
+hasil: 11/13 sesuai harapan
+OK  zona terbaca
+OK  plan terbaca
+OK  template terbaca
+CEK estimasi biaya server contoh (per bulan)
+...
+```
+
+Yang perlu ditindaklanjuti hanya baris `CEK`. Kirimkan daftar baris `CEK` itu —
+cukup untuk menelusuri penyebabnya, tanpa membocorkan isi akun Anda.
 
 ### b. Lewat GitHub Actions (tanpa membagikan token ke siapa pun)
 

@@ -7,7 +7,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 > bot Telegram, dashboard web, **multi-akun UpCloud** (Tahap 1–6), Docker
 > Compose, panduan instalasi Ubuntu, panduan upgrade, troubleshooting, serta CI
 > GitHub Actions (tes, build image + probe container, validasi berkas deploy) dan
-> workflow rilis (image GHCR + GitHub Release). **567 test** tanpa jaringan,
+> workflow rilis (image GHCR + GitHub Release). **569 test** tanpa jaringan,
 > `ruff` bersih, lisensi MIT.
 >
 > Batasan: belum diuji terhadap akun UpCloud **nyata** (semua tes memakai API
