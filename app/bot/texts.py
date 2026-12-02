@@ -44,6 +44,9 @@ HELP = (
     "Saldo kredit dan batas resource akun.\n\n"
     "<b>/presets</b>\n"
     "Buat VPS cepat dari preset konfigurasi. Konfirmasi tetap diminta.\n\n"
+    "<b>/diagnosa</b>\n"
+    "Periksa data UpCloud yang dipakai wizard: jumlah zone, plan, template, "
+    "dan zone yang tidak punya data harga. Pakai ini bila pembuatan VPS gagal.\n\n"
     "<b>/akun</b>\n"
     "Pilih akun UpCloud untuk percakapan ini. Pilihan disimpan per chat dan "
     "dipakai semua perintah; data antar akun tidak pernah tercampur.\n\n"
@@ -443,3 +446,49 @@ def account_single_mode() -> str:
 
 def account_current(choice) -> str:
     return f"Akun aktif: <b>{escape(choice.label)}</b> (<code>{escape(choice.slug)}</code>)"
+
+
+def precheck_ringkas(precheck) -> str:
+    """Keadaan nyata saat ini: berapa VPS, di mana batasnya.
+
+    Dipakai saat pembuatan ditolak kuota. Menyuruh "muat ulang daftar" tanpa
+    angka membuat pengguna menebak apa yang harus dihapus.
+    """
+    aktif = precheck.active_servers
+    batas = precheck.max_servers
+    lines = [
+        "<b>Keadaan sekarang</b>",
+        f"VPS aktif: <code>{aktif}</code> dari batas <code>{batas}</code>.",
+    ]
+    if aktif >= batas and batas > 0:
+        lines += [
+            "",
+            "Hentikan atau hapus satu VPS lewat /list, atau naikkan "
+            "<code>MAX_SERVERS</code> di <code>.env</code> lalu jalankan ulang aplikasi.",
+        ]
+    for problem in precheck.problems:
+        lines += ["", f"• {escape(problem)}"]
+    return "\n".join(lines)
+
+
+def server_sudah_jadi(server: ServerDetail, spec) -> str:
+    """Pembuatan **berhasil** walau pembacaan status sempat gagal.
+
+    Ini kasus paling penting untuk kejujuran pesan: VPS sudah ada dan sedang
+    berjalan, jadi pengguna tidak boleh disuruh mengulang pembuatan.
+    """
+    ip = server.primary_ip or "(IP belum tampil, cek /list sebentar lagi)"
+    lines = [
+        "<b>VPS sebenarnya sudah jadi</b>",
+        "",
+        "UpCloud sempat menolak pembacaan status, tetapi VPS-nya ada:",
+        f"Nama    : <code>{escape(server.hostname)}</code>",
+        f"UUID    : <code>{escape(server.uuid)}</code>",
+        f"Zone    : <code>{escape(server.zone)}</code>",
+        f"Plan    : <code>{escape(server.plan)}</code>",
+        f"Status  : <code>{escape(server.state or '-')}</code>",
+        f"IP      : <code>{escape(ip)}</code>",
+        "",
+        "Jangan buat ulang dari wizard — buka /list untuk mengelolanya.",
+    ]
+    return "\n".join(lines)

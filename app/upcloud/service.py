@@ -778,7 +778,18 @@ class UpCloudService:
         started = time.monotonic()
         last_state = ""
         while True:
-            server = await self._poll_detail(server_uuid)
+            try:
+                server = await self._poll_detail(server_uuid)
+            except UpCloudNotFoundError:
+                # Server yang baru dibuat kadang belum terbaca beberapa detik
+                # setelah 202 Accepted. Jangan langsung menyimpulkan "sudah
+                # dihapus" — tunggu sampai budget habis.
+                if time.monotonic() - started >= budget:
+                    raise
+                logger.info("server %s belum terbaca, mencoba lagi", server_uuid)
+                if step > 0:
+                    await self._sleep(step)
+                continue
             elapsed = time.monotonic() - started
             if on_progress is not None:
                 await on_progress(server, elapsed)

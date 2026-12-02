@@ -16,7 +16,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from app.bot.accounts import BotAccountResolver
-from app.bot.handlers import accounts, balance, common, create, presets, servers
+from app.bot.handlers import accounts, balance, common, create, diagnosa, presets, servers
 from app.bot.middleware import (
     AccountScopeMiddleware,
     ActivityMiddleware,
@@ -84,6 +84,7 @@ def build_dispatcher(
         presets.router,
         balance.router,
         accounts.router,
+        diagnosa.router,
         common.router,
     ):
         router._parent_router = None  # noqa: SLF001 - aiogram tidak menyediakan API detach
