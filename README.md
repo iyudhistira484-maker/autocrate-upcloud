@@ -3,14 +3,38 @@
 Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 **web dashboard**, memakai satu service layer yang sama.
 
-> Status: **selesai (Tahap 7 dari 7)** — arsitektur, client UpCloud + service
-> layer, bot Telegram, kontrak desain, dashboard web, **Docker Compose, panduan
-> instalasi Ubuntu, troubleshooting**, serta **CI GitHub Actions** (tes, build
-> image + probe container, validasi berkas deploy). 519 test tanpa jaringan,
-> `ruff` bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup
-> dilewati tanpa kredensial) dan UI belum dilihat di browser sungguhan selama
-> pengembangan lokal — image-nya kini dibuktikan di CI, detail di
-> `docs/STAGE-6.md` dan `docs/STAGE-7.md`.
+> Status: **v1.0.0** — siap dipakai. Arsitektur, client UpCloud + service layer,
+> bot Telegram, dashboard web, **multi-akun UpCloud** (Tahap 1–6), Docker
+> Compose, panduan instalasi Ubuntu, panduan upgrade, troubleshooting, serta CI
+> GitHub Actions (tes, build image + probe container, validasi berkas deploy) dan
+> workflow rilis (image GHCR + GitHub Release). **531 test** tanpa jaringan,
+> `ruff` bersih, lisensi MIT.
+>
+> Batasan: belum diuji terhadap akun UpCloud **nyata** (semua tes memakai API
+> palsu; prosedur aman di `docs/LIVE-TEST.md`), dan UI belum diperiksa di browser
+> sungguhan selama pengembangan lokal — image-nya dibuktikan di CI
+> (`docs/STAGE-6.md`, `docs/STAGE-7.md`).
+
+## Pasang cepat (image rilis)
+
+```bash
+docker pull ghcr.io/iyudhistira484-maker/autocrate-upcloud:1.0.0
+```
+
+`docker-compose.yml` di repo memakai `build:`, jadi untuk memakai image rilis
+ganti baris itu dengan `image:`:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/iyudhistira484-maker/autocrate-upcloud:1.0.0
+```
+
+Sisanya sama: `cp .env.example .env`, isi `SESSION_SECRET`,
+`ADMIN_PASSWORD_HASH`, `TELEGRAM_BOT_TOKEN`, lalu `docker compose up -d`.
+Langkah lengkap ada di [`docs/INSTALL-UBUNTU.md`](docs/INSTALL-UBUNTU.md).
+Upgrade instalasi lama (satu akun → multi-akun):
+[`docs/UPGRADE-MULTI-AKUN.md`](docs/UPGRADE-MULTI-AKUN.md).
 
 ## Dokumen
 
@@ -24,6 +48,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
 | [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
 | [`docs/STAGE-7.md`](docs/STAGE-7.md) | hasil Tahap 7: CI, `/readyz`, perbaikan IP di balik proxy, sinkronisasi dokumen |
+| [`CHANGELOG.md`](CHANGELOG.md) | riwayat versi: fitur, 24 bug yang diperbaiki, keputusan produk, batasan |
 | [`docs/MULTI-ACCOUNT-PLAN.md`](docs/MULTI-ACCOUNT-PLAN.md) | rancangan multi-akun UpCloud: model data, enkripsi token, migrasi, risiko, urutan kerja |
 | [`docs/UPGRADE-MULTI-AKUN.md`](docs/UPGRADE-MULTI-AKUN.md) | panduan upgrade instalasi berjalan dari satu akun (`.env`) ke multi-akun, dengan checklist verifikasi |
 | [`docs/LIVE-TEST.md`](docs/LIVE-TEST.md) | cara menguji ke akun UpCloud **nyata** dengan aman (baca-saja, token tidak pernah dibagikan) |
@@ -120,6 +145,7 @@ mengetik hostname persis.
 |---|---|
 | `python -m app.core.cli hash-password` | hash argon2id untuk `ADMIN_PASSWORD_HASH` (input dari prompt, tidak lewat argumen) |
 | `python -m app.core.cli gen-secret` | `SESSION_SECRET` acak 64 karakter |
+| `python -m app.core.cli version` | cetak versi aplikasi (sumber: `pyproject.toml`) |
 | `python -m app.core.cli check-config` | ringkasan konfigurasi + daftar masalah, tanpa nilai rahasia |
 | `python -m app.core.cli db-init` | buat tabel SQLite (idempoten) |
 | `python -m scripts.smoke_web` | uji alur dashboard penuh tanpa jaringan/akun UpCloud |
@@ -154,3 +180,9 @@ tests/        519 test (core, upcloud, bot, web)
 5. Web dashboard — **selesai** (`docs/STAGE-5.md`)
 6. Docker, README instalasi Ubuntu, troubleshooting — **selesai** (`docs/STAGE-6.md`)
 7. CI, endpoint kesiapan, pengerasan rilis — **selesai** (`docs/STAGE-7.md`)
+
+## Lisensi
+
+[MIT](LICENSE). Pakai, ubah, dan sebarkan bebas; tanpa jaminan apa pun.
+Font IBM Plex disertakan dengan lisensi SIL Open Font License 1.1
+(`app/web/static/fonts/`).

@@ -81,6 +81,14 @@ def cmd_gen_secret(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_version(args: argparse.Namespace) -> int:
+    """Cetak versi aplikasi (sumber: pyproject.toml)."""
+    from app import __version__
+
+    print(__version__())
+    return 0
+
+
 def cmd_check_config(args: argparse.Namespace) -> int:
     from app.core.config import Settings
 
@@ -351,6 +359,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     secret_parser = sub.add_parser("gen-secret", help="buat SESSION_SECRET acak")
     secret_parser.set_defaults(func=cmd_gen_secret)
+
+    version_parser = sub.add_parser("version", help="cetak versi aplikasi")
+    version_parser.set_defaults(func=cmd_version)
 
     check_parser = sub.add_parser("check-config", help="periksa konfigurasi tanpa membocorkan rahasia")
     check_parser.add_argument(

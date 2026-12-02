@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autocrate-upcloud"
+# Sumber kebenaran versi. `app/__init__.py` membacanya agar `/healthz` dan
+# `python -m app.core.cli version` melaporkan angka yang sama.
+version = "1.0.0"
+description = "Dashboard web + bot Telegram untuk mengelola VPS UpCloud, termasuk multi-akun"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "autocrate-upcloud contributors" }]
+keywords = ["upcloud", "vps", "dashboard", "telegram", "fastapi"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Framework :: FastAPI",
+    "Environment :: Web Environment",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.25.0",
+    "ruff==0.8.4",
+    "coverage==7.6.9",
+]
+
+[tool.setuptools]
+# Hanya paket aplikasi; tes, skrip, dan dokumen tidak ikut wheel/image.
+packages = [
+    "app",
+    "app.core",
+    "app.db",
+    "app.upcloud",
+    "app.web",
+    "app.web.routes",
+    "app.bot",
+    "app.bot.handlers",
+]
+
+[tool.setuptools.package-data]
+app = ["web/templates/**/*.html", "web/static/**/*"]
