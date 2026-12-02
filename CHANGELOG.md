@@ -382,6 +382,31 @@ karena tokennya benar.
   wizard bot dan formulir dashboard. Bila API tidak mengirim `trial_allowed`,
   zona tetap ditawarkan — bot tidak menebak.
 
+## [1.5.0] — 2026-12-02
+
+Skrinsot konsol UpCloud menunjukkan zona yang tersedia untuk akun trial:
+**au-syd1, pl-waw1, uk-lon1, us-chi1, us-sjo1** (de-fra1 tampak nonaktif) —
+berbeda dari daftar yang disebut di 1.4.0. Field `trial_allowed` pada `/zone`
+ternyata tidak cukup untuk memastikannya, jadi bot kini **membuktikan** zona
+mana yang diizinkan.
+
+### Ditambahkan
+
+- **`/ujizona ya`** — mengirim satu permintaan `POST /server` per zona dengan
+  UUID storage yang sengaja tidak ada. Zona yang diizinkan menjawab
+  `404 STORAGE_NOT_FOUND`; zona terlarang menjawab `403 ZONE_FORBIDDEN_IN_TRIAL`.
+  **Tidak ada VPS yang terbuat.** Hasilnya dikelompokkan: boleh / ditolak /
+  tidak bisa disimpulkan.
+
+### Diperbaiki
+
+- **Zone yang ditolak tidak ditawarkan lagi.** Penolakan nyata dari UpCloud
+  dicatat di cache dan disaring dari daftar wizard (bot & dashboard) sampai data
+  referensi dimuat ulang.
+- **Wizard tidak buntu saat zona ditolak.** Bot menjelaskan sebabnya, mencatat
+  zona itu, lalu langsung mengirim menu pilih zone yang sudah disaring.
+- `/diagnosa` mengarahkan ke `/ujizona ya` bila ada zone yang disembunyikan.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
