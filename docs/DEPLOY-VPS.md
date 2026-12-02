@@ -55,7 +55,7 @@ sandi dan sesi lewat http tanpa enkripsi.
 apt install -y git
 git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git /opt/autocrate
 cd /opt/autocrate
-git checkout v1.1.1          # versi rilis, bukan main
+git checkout v1.1.2          # versi rilis, bukan main
 ```
 
 ### 1. Buat `.env` otomatis
@@ -197,7 +197,7 @@ apt install -y python3.12 python3.12-venv git sqlite3
 id -u autocrate &>/dev/null || useradd -r -s /usr/sbin/nologin -d /var/lib/autocrate autocrate
 mkdir -p /opt/autocrate /var/lib/autocrate
 git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git /opt/autocrate
-cd /opt/autocrate && git checkout v1.1.1
+cd /opt/autocrate && git checkout v1.1.2
 
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -239,7 +239,7 @@ Bot (bila memakai polling): `deploy/autocrate-bot.service` dengan cara sama.
 ```bash
 # 1. proses sehat
 docker compose ps                                  # atau: systemctl status autocrate-web
-curl -fsS localhost:8000/healthz                   # {"status":"ok","version":"1.1.1",...}
+curl -fsS localhost:8000/healthz                   # {"status":"ok","version":"1.1.2",...}
 curl -fsS localhost:8000/readyz                    # {"status":"ready","database":"ok"}
 
 # 2. login berhasil
@@ -300,13 +300,13 @@ lewat dua tab berbeda dengan sesi berbeda, atau setelah `.env`
 ```bash
 cd /opt/autocrate
 docker compose exec web python -m app.core.cli db-init   # cadangan otomatis
-git fetch --tags && git checkout v1.1.1                  # versi tujuan
+git fetch --tags && git checkout v1.1.2                  # versi tujuan
 docker compose up -d --build
 docker compose exec web python -m app.core.cli version
 ```
 
 Bila memakai image rilis (bukan build lokal), ganti `build:` dengan
-`image: ghcr.io/iyudhistira484-maker/autocrate-upcloud:1.1.1`.
+`image: ghcr.io/iyudhistira484-maker/autocrate-upcloud:1.1.2`.
 
 Skema database dinaikkan otomatis saat start, dengan cadangan
 `pre-v<N>-<waktu>.db` di folder database.
