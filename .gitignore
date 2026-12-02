@@ -19,3 +19,6 @@ build/
 
 # Sisa test run
 tmp/
+
+# Perubahan lokal compose (dibuat oleh pengguna, tidak dilacak)
+docker-compose.override.yml

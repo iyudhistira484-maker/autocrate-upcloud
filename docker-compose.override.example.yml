@@ -1,0 +1,19 @@
+# ---------------------------------------------------------------------------
+# Salin menjadi `docker-compose.override.yml` lalu sesuaikan.
+#
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+#
+# Docker Compose otomatis membaca `docker-compose.override.yml` dan
+# menggabungkannya dengan `docker-compose.yml` — jadi perubahan Anda TIDAK
+# hilang saat `git pull`. Jangan menyunting `docker-compose.yml` langsung:
+# berkas itu dilacak git dan akan tertimpa.
+#
+# Berkas ini membantu bila `docker-compose.override.yml` tidak ada, jadi isinya
+# hanya contoh.
+# ---------------------------------------------------------------------------
+services:
+  web:
+    ports:
+      # Buka ke jaringan. Untuk akses dari internet, tetap batasi dengan
+      # firewall (ufw/iptables) — lihat docs/DEPLOY-VPS.md.
+      - "8000:8000"

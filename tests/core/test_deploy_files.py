@@ -23,6 +23,21 @@ def test_compose_valid_dan_punya_dua_service() -> None:
     assert data["volumes"]["autocrate-data"]["name"] == "autocrate-data"
 
 
+def test_ada_jalur_override_tanpa_menyunting_berkas_terlacak() -> None:
+    """`docker-compose.yml` dilacak git; suntingan lokal akan hilang saat pull.
+
+    Jalur resmi untuk mengubah port adalah `docker-compose.override.yml`, yang
+    diabaikan git. Berkas contohnya wajib ada agar pengguna punya titik mulai.
+    """
+    contoh = ROOT / "docker-compose.override.example.yml"
+    assert contoh.exists(), "docker-compose.override.example.yml hilang"
+    data = yaml.safe_load(contoh.read_text())
+    assert data["services"]["web"]["ports"] == ["8000:8000"]
+
+    diabaikan = (ROOT / ".gitignore").read_text()
+    assert "docker-compose.override.yml" in diabaikan
+
+
 def test_port_web_hanya_localhost() -> None:
     data = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
     assert data["services"]["web"]["ports"] == ["127.0.0.1:8000:8000"]
