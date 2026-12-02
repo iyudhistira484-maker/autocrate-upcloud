@@ -98,6 +98,42 @@ Konfigurasi dan startup:
   `maintenance`); VPS `stopped`/`error` tidak memakai kuota tetapi tetap memakai
   slot `MAX_SERVERS`.
 
+### Ditambahkan setelah 1.0.0 (belum dirilis)
+
+- **`/metrics` Prometheus** (`app/core/metrics.py`): jumlah request per path
+  berpola + status, histogram latensi, aksi domain per hasil, durasi aksi
+  UpCloud, jumlah VPS per akun, dan `build_info` (versi/mode). Endpoint hanya
+  didaftarkan bila `METRICS_ENABLED=true` **dan** `METRICS_TOKEN` terisi;
+  tanpa token hasilnya 404. Pengaman: `Authorization: Bearer <token>` atau
+  `?token=`. Label tidak memuat hostname, IP, nama akun, atau nominal uang.
+- **Dependabot** (`.github/dependabot.yml`): pip mingguan (patch+minor
+  digabung), GitHub Actions dan image Docker bulanan.
+- `scripts/mock_upcloud_api.py`: API UpCloud palsu untuk pratinjau UI lokal.
+- Perintah CLI `version`.
+- **`scripts/bump_version.py`**: naikkan versi di `pyproject.toml` dan
+  `app/__init__.py` sekaligus, plus kerangka bagian baru di CHANGELOG.
+- **`docs/RILIS.md`**: prosedur rilis lengkap (bump → changelog → tag →
+  verifikasi), termasuk cara membatalkan tag yang salah.
+- **Job CI `audit`**: `pip-audit` atas `requirements.txt` di setiap PR.
+- LICENSE MIT, `pyproject.toml` sebagai sumber versi, workflow rilis
+  (`release.yml`): tag `v*` → verifikasi → image GHCR multi-arch → GitHub Release.
+
+### Diperbaiki setelah 1.0.0
+
+- `/metrics` dialihkan 307 ke prefiks akun oleh middleware multi-akun sebelum
+  rute sempat berjalan; kini terdaftar sebagai path publik.
+- `/healthz` melaporkan `"version": "7"` (nomor tahap pengembangan) alih-alih
+  versi rilis.
+- **5 dependensi dengan celah keamanan** (audit 2026-12-02): `cryptography`
+  44.0.0 (12 celah, termasuk pada pustaka yang mengenkripsi token akun),
+  `python-multipart` 0.0.20 (12), `aiohttp` 3.11.18 (83), `starlette` 0.41.3
+  (14), `jinja2` 3.1.5 (2), `pydantic-settings` 2.13.0 (1). Semua dinaikkan ke
+  versi perbaikan; `pip-audit -r requirements.txt` kini **"No known
+  vulnerabilities found"**.
+- `aiogram` 3.34.0 tidak dapat di-import di Python 3.11 (`TypeError:
+  unhashable type: 'FailFast'`); dipin ke 3.29.1 yang masih mendukung 3.11 dan
+  mengizinkan `aiohttp` 3.14.x yang aman.
+
 ### Batasan yang diketahui
 
 - Uji ke API UpCloud **sungguhan** belum dijalankan; semua tes memakai API palsu.

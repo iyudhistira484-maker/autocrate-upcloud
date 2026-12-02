@@ -34,8 +34,15 @@ def test_yaml_valid_dan_triggers_benar(workflow: dict) -> None:
     assert triggers["push"]["branches"] == ["main"]
 
 
-def test_tiga_pekerjaan_wajib_ada(workflow: dict) -> None:
-    assert set(workflow["jobs"]) == {"test", "image", "deploy-files"}
+def test_pekerjaan_wajib_ada(workflow: dict) -> None:
+    assert set(workflow["jobs"]) == {"test", "image", "deploy-files", "audit"}
+
+
+def test_audit_dependensi_menjalankan_pip_audit(workflow: dict) -> None:
+    langkah = workflow["jobs"]["audit"]["steps"]
+    skrip = "\n".join(str(item.get("run", "")) for item in langkah)
+    assert "pip-audit" in skrip
+    assert "requirements.txt" in skrip
 
 
 def test_image_dibangun_setelah_tes_lulus(workflow: dict) -> None:
@@ -151,3 +158,33 @@ def test_release_memakai_catatan_dari_changelog(rilis: dict) -> None:
     langkah = rilis["jobs"]["release"]["steps"]
     skrip = "\n".join(str(item.get("run", "")) for item in langkah)
     assert "CHANGELOG.md" in skrip
+
+
+# ---------------------------------------------------------------------------
+# Dependabot
+# ---------------------------------------------------------------------------
+DEPENDABOT = ROOT / ".github" / "dependabot.yml"
+
+
+@pytest.fixture(scope="module")
+def dependabot() -> dict:
+    import yaml
+
+    return yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
+
+
+def test_dependabot_memantau_pip_actions_dan_docker(dependabot: dict) -> None:
+    ekosistem = {item["package-ecosystem"] for item in dependabot["updates"]}
+    assert ekosistem == {"pip", "github-actions", "docker"}
+
+
+def test_dependabot_mingguan_untuk_pip(dependabot: dict) -> None:
+    pip = next(item for item in dependabot["updates"] if item["package-ecosystem"] == "pip")
+    assert pip["schedule"]["interval"] == "weekly"
+    assert pip["open-pull-requests-limit"] <= 5
+
+
+def test_dependabot_mengelompokkan_patch_minor(dependabot: dict) -> None:
+    pip = next(item for item in dependabot["updates"] if item["package-ecosystem"] == "pip")
+    grup = pip["groups"]["patch-dan-minor"]
+    assert set(grup["update-types"]) == {"patch", "minor"}
