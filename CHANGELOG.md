@@ -183,6 +183,33 @@ dan bot yang jauh lebih lengkap. **Disarankan update.**
 Tidak ada perubahan skema maupun `.env`. Nama paket dan image tetap
 `autocrate-upcloud`; hanya tampilan yang berganti nama menjadi PiuVps.
 
+## [1.2.1] — 2026-12-02
+
+Tiga keluhan setelah v1.2.0 dipasang di VPS. Dua di antaranya bug, satu soal
+cache — semuanya sudah diperbaiki.
+
+### Diperbaiki
+
+- **Tampilan dashboard terlihat "jelek"/setengah jadi.** CSS disajikan dengan
+  `Cache-Control: public, max-age=3600` dan URL-nya tidak berubah antar-rilis,
+  sehingga browser memakai **CSS lama** dari v1.1.2 untuk HTML baru v1.2.0 —
+  panel baru tanpa gaya, formulir lama tetap dua kolom sempit. URL aset kini
+  memuat versi aplikasi (`app.css?v=1.2.1`), jadi setiap rilis otomatis
+  membatalkan cache.
+- **Pesan bot "Tidak berhasil / Sumber daya tidak ditemukan" tanpa jalan
+  keluar.** Terjadi bila tombol pada pesan lama ditekan setelah VPS-nya dihapus
+  (mis. dibuat di dashboard, dihapus di UpCloud Hub, atau tombol lama masih
+  tersisa). Kini: "VPS itu sudah tidak ada", penjelasan bahwa pesannya sudah
+  lama, **plus daftar VPS terbaru** dengan tombol yang bisa langsung dipakai.
+  Berlaku untuk aksi daya dan hapus.
+
+### Diubah
+
+- **Formulir Tambah akun dirapikan**: kartu dengan judul dan penjelasan,
+  dikelompokkan menjadi **Identitas / Token API / Batas (opsional) / Status**,
+  kolom lebih lebar, placeholder contoh, tombol Batal, dan satu kolom penuh di
+  layar sempit.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
