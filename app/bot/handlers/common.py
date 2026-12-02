@@ -23,12 +23,13 @@ async def show_home(
     edit: CallbackQuery | None = None,
     message: Message | None = None,
     service: UpCloudService,
+    multi_account: bool = False,
 ) -> None:
     text = texts.WELCOME
     notice = texts.dry_run_notice(service.is_dry_run())
     if notice:
         text = f"{text}\n\n{notice}"
-    markup = keyboards.main_menu(dry_run=service.is_dry_run())
+    markup = keyboards.main_menu(dry_run=service.is_dry_run(), multi_account=multi_account)
     if edit is not None:
         await edit_or_send(edit, text, markup)
     elif message is not None:
@@ -36,9 +37,16 @@ async def show_home(
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext, service: UpCloudService) -> None:
+async def cmd_start(
+    message: Message,
+    state: FSMContext,
+    service: UpCloudService,
+    bot_account=None,
+) -> None:
     await state.clear()
-    await show_home(message=message, service=service)
+    await show_home(
+        message=message, service=service, multi_account=getattr(bot_account, "account_id", 0) > 0
+    )
 
 
 @router.message(Command("help"))
@@ -47,27 +55,48 @@ async def cmd_help(message: Message, service: UpCloudService) -> None:
 
 
 @router.callback_query(F.data == "act:home")
-async def cb_home(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+async def cb_home(
+    callback: CallbackQuery,
+    state: FSMContext,
+    service: UpCloudService,
+    bot_account=None,
+) -> None:
     await state.clear()
     await safe_answer(callback)
-    await show_home(edit=callback, service=service)
+    await show_home(
+        edit=callback, service=service, multi_account=getattr(bot_account, "account_id", 0) > 0
+    )
 
 
 @router.callback_query(F.data == "act:cancel")
-async def cb_cancel(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
+async def cb_cancel(
+    callback: CallbackQuery,
+    state: FSMContext,
+    service: UpCloudService,
+    bot_account=None,
+) -> None:
     await state.clear()
     await safe_answer(callback, "Dibatalkan")
     await edit_or_send(
         callback,
         texts.CANCELLED,
-        keyboards.main_menu(dry_run=service.is_dry_run()),
+        keyboards.main_menu(
+            dry_run=service.is_dry_run(), multi_account=getattr(bot_account, "account_id", 0) > 0
+        ),
     )
 
 
 @router.message(Command("cancel"))
-async def cmd_cancel(message: Message, state: FSMContext, service: UpCloudService) -> None:
+async def cmd_cancel(
+    message: Message, state: FSMContext, service: UpCloudService, bot_account=None
+) -> None:
     await state.clear()
-    await message.answer(texts.CANCELLED, reply_markup=keyboards.main_menu(dry_run=service.is_dry_run()))
+    await message.answer(
+        texts.CANCELLED,
+        reply_markup=keyboards.main_menu(
+            dry_run=service.is_dry_run(), multi_account=getattr(bot_account, "account_id", 0) > 0
+        ),
+    )
 
 
 @router.callback_query(F.data.startswith("act:back:"))

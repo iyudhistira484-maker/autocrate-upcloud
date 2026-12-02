@@ -11,7 +11,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from app.bot import keyboards, texts
-from app.bot.helpers import edit_or_send, safe_answer
+from app.bot.helpers import account_id_of, edit_or_send, safe_answer
 from app.bot.states import DeleteFlow
 from app.core.errors import AppError, UpCloudNotFoundError, ValidationError
 from app.db import repository as repo
@@ -27,7 +27,7 @@ PER_PAGE = 6
 
 def _log(
     db: Database, actor: Actor, action: str, status: str, label: str, message: str, service: UpCloudService,
-    *, target_id: str = "",
+    *, target_id: str = "", account_id: int | None = None,
 ) -> None:
     try:
         with db.begin() as session:
@@ -42,15 +42,16 @@ def _log(
                 target_label=label,
                 message=message,
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
     except Exception:  # pragma: no cover
         logger.exception("gagal menulis log aktivitas")
 
 
-async def _creator_label(db: Database, uuid: str) -> str | None:
+async def _creator_label(db: Database, uuid: str, account_id: int | None = None) -> str | None:
     def _lookup() -> str | None:
         with db.begin() as session:
-            row = repo.get_created_server(session, uuid)
+            row = repo.get_created_server(session, uuid, account_id=account_id)
         if row is None:
             return None
         return f"{row.created_by_kind}:{row.created_by_id}"
@@ -128,7 +129,9 @@ async def cb_list_page(callback: CallbackQuery, service: UpCloudService) -> None
 # Detail
 # ---------------------------------------------------------------------------
 @router.callback_query(F.data.startswith("act:server:"))
-async def cb_detail(callback: CallbackQuery, service: UpCloudService, db: Database) -> None:
+async def cb_detail(
+    callback: CallbackQuery, service: UpCloudService, db: Database, bot_account=None
+) -> None:
     server_uuid = callback.data.split(":", 2)[2]
     try:
         server = await service.get_server(server_uuid)
@@ -152,7 +155,8 @@ async def cb_detail(callback: CallbackQuery, service: UpCloudService, db: Databa
         await edit_or_send(callback, texts.error_message(error.message, error.detail))
         return
 
-    creator = await _creator_label(db, server.uuid)
+    account_id = account_id_of(bot_account)
+    creator = await _creator_label(db, server.uuid, account_id)
     await safe_answer(callback)
     await edit_or_send(
         callback,
@@ -164,7 +168,14 @@ async def cb_detail(callback: CallbackQuery, service: UpCloudService, db: Databa
 # ---------------------------------------------------------------------------
 # Aksi daya
 # ---------------------------------------------------------------------------
-async def _power(callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor, action: str) -> None:
+async def _power(
+    callback: CallbackQuery,
+    service: UpCloudService,
+    db: Database,
+    actor: Actor,
+    action: str,
+    account_id: int | None = None,
+) -> None:
     server_uuid = callback.data.split(":", 2)[2]
     action_map = {
         "start": ("start_server", service.start_server),
@@ -176,12 +187,18 @@ async def _power(callback: CallbackQuery, service: UpCloudService, db: Database,
         server = await func(server_uuid, actor)
         server = await service.wait_for_state(server_uuid, server.state, timeout_seconds=30)
     except AppError as error:
-        _log(db, actor, log_action, "failed", server_uuid, error.message, service, target_id=server_uuid)
+        _log(
+            db, actor, log_action, "failed", server_uuid, error.message, service,
+            target_id=server_uuid, account_id=account_id,
+        )
         await safe_answer(callback)
         await edit_or_send(callback, texts.error_message(error.message, error.detail))
         return
 
-    _log(db, actor, log_action, "ok", server.hostname, f"{server.uuid} -> {server.state}", service, target_id=server.uuid)
+    _log(
+        db, actor, log_action, "ok", server.hostname, f"{server.uuid} -> {server.state}",
+        service, target_id=server.uuid, account_id=account_id,
+    )
     await safe_answer(callback)
     await edit_or_send(
         callback,
@@ -191,18 +208,24 @@ async def _power(callback: CallbackQuery, service: UpCloudService, db: Database,
 
 
 @router.callback_query(F.data.startswith("act:start:"))
-async def cb_start(callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor) -> None:
-    await _power(callback, service, db, actor, "start")
+async def cb_start(
+    callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor, bot_account=None
+) -> None:
+    await _power(callback, service, db, actor, "start", account_id_of(bot_account))
 
 
 @router.callback_query(F.data.startswith("act:stop:"))
-async def cb_stop(callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor) -> None:
-    await _power(callback, service, db, actor, "stop")
+async def cb_stop(
+    callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor, bot_account=None
+) -> None:
+    await _power(callback, service, db, actor, "stop", account_id_of(bot_account))
 
 
 @router.callback_query(F.data.startswith("act:restart:"))
-async def cb_restart(callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor) -> None:
-    await _power(callback, service, db, actor, "restart")
+async def cb_restart(
+    callback: CallbackQuery, service: UpCloudService, db: Database, actor: Actor, bot_account=None
+) -> None:
+    await _power(callback, service, db, actor, "restart", account_id_of(bot_account))
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +298,7 @@ async def msg_delete_confirm(
     service: UpCloudService,
     db: Database,
     actor: Actor,
+    bot_account=None,
 ) -> None:
     data = await state.get_data()
     server_uuid = str(data.get("delete_uuid", ""))
@@ -311,7 +335,10 @@ async def msg_delete_confirm(
         await _edit(progress, texts.error_message(error.message, error.detail))
         return
     except AppError as error:
-        _log(db, actor, "delete_server", "failed", expected, error.message, service, target_id=server_uuid)
+        _log(
+            db, actor, "delete_server", "failed", expected, error.message, service,
+            target_id=server_uuid, account_id=account_id_of(bot_account),
+        )
         await state.clear()
         await _edit(progress, texts.error_message(error.message, error.detail))
         return
@@ -320,9 +347,17 @@ async def msg_delete_confirm(
         await asyncio.to_thread(_mark_destroyed, db, server_uuid)
     except Exception:  # pragma: no cover
         logger.exception("gagal menandai server terhapus")
-    _log(db, actor, "delete_server", "ok", expected, server_uuid, service, target_id=server_uuid)
+    _log(
+        db, actor, "delete_server", "ok", expected, server_uuid, service,
+        target_id=server_uuid, account_id=account_id_of(bot_account),
+    )
     await state.clear()
-    await _edit(progress, texts.deletion_done(expected, service.is_dry_run()), keyboards.main_menu(dry_run=service.is_dry_run()))
+    multi = account_id_of(bot_account) is not None
+    await _edit(
+        progress,
+        texts.deletion_done(expected, service.is_dry_run()),
+        keyboards.main_menu(dry_run=service.is_dry_run(), multi_account=multi),
+    )
 
 
 async def _edit(message: Message, text: str, markup=None) -> None:

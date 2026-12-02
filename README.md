@@ -6,7 +6,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 > Status: **selesai (Tahap 7 dari 7)** — arsitektur, client UpCloud + service
 > layer, bot Telegram, kontrak desain, dashboard web, **Docker Compose, panduan
 > instalasi Ubuntu, troubleshooting**, serta **CI GitHub Actions** (tes, build
-> image + probe container, validasi berkas deploy). 501 test tanpa jaringan,
+> image + probe container, validasi berkas deploy). 510 test tanpa jaringan,
 > `ruff` bersih. Belum diuji terhadap akun UpCloud nyata (integrasi hidup
 > dilewati tanpa kredensial) dan UI belum dilihat di browser sungguhan selama
 > pengembangan lokal — image-nya kini dibuktikan di CI, detail di
@@ -82,7 +82,8 @@ hash-nya ada di `ADMIN_PASSWORD_HASH`.
 | **Detail** (`/servers/{uuid}`) | IP/UUID dengan tombol salin, start/stop/restart, zona hapus terpisah (ketik hostname) |
 | **Preset** | CRUD preset; memakai preset tetap meminta konfirmasi |
 | **Log** | log hanya-tambah dengan filter |
-| **Pengaturan** | saldo, batas lokal, preferensi form, muat ulang cache referensi |
+| **Pengaturan** | status saldo, batas lokal, preferensi form, muat ulang cache referensi |
+| **Akun** (`/accounts`) | multi-akun: tambah/ubah akun, uji token, akun bawaan, aktif/nonaktif |
 
 Tanpa JS pun semua form tetap berfungsi; JS hanya menambah tema gelap, salin,
 dialog konfirmasi, ringkasan biaya langsung, dan polling progres.
@@ -103,8 +104,9 @@ Dua cara jalan, pilih satu (Telegram hanya mengizinkan satu jalur per token):
 | `/start` | menu utama |
 | `/create` | wizard zone → plan → OS → storage → hostname → SSH → ringkasan → konfirmasi |
 | `/list` | daftar VPS dengan paginasi, detail, start/stop/restart, hapus |
-| `/balance` | saldo kredit dan batas resource |
+| `/balance` | status saldo (tanpa nominal) dan batas resource akun |
 | `/presets` | buat cepat dari preset (konfirmasi tetap diminta) |
+| `/akun` | pilih akun UpCloud untuk chat ini (multi-akun; pilihan dipakai semua perintah) |
 | `/help` | ringkasan perintah |
 
 Hanya ID di `ALLOWED_TELEGRAM_IDS` yang dilayani. Pembuatan menunggu status
@@ -138,7 +140,7 @@ app/web       FastAPI: routes, templates, static, pipeline job
 deploy/       unit systemd + contoh Caddy/Nginx
 docs/         arsitektur, API, per tahap, instalasi, troubleshooting
 scripts/      smoke test
-tests/        501 test (core, upcloud, bot, web)
+tests/        510 test (core, upcloud, bot, web)
 .github/      workflow CI (tes, build image, validasi deploy)
 ```
 

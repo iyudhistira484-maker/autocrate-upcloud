@@ -32,11 +32,25 @@ def _pair(rows: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def main_menu(*, dry_run: bool) -> InlineKeyboardMarkup:
+def main_menu(*, dry_run: bool, multi_account: bool = False) -> InlineKeyboardMarkup:
     rows = [
         [("Buat VPS", f"{CB}:create"), ("Daftar VPS", f"{CB}:list")],
         [("Saldo", f"{CB}:balance"), ("Preset", f"{CB}:presets")],
     ]
+    if multi_account:
+        rows.append([("Akun", "act:accounts")])
+    return _pair(rows)
+
+
+def account_picker(choices: list, current_id: int | None) -> InlineKeyboardMarkup:
+    """Satu tombol per akun aktif; akun yang sedang dipakai ditandai ✓."""
+    rows: list[list[tuple[str, str]]] = []
+    for item in choices:
+        if not item.is_active:
+            continue
+        label = f"{'✓ ' if item.id == current_id else ''}{item.label}"
+        rows.append([(label[:32], f"act:acc:{item.id}")])
+    rows.append([("Menu", f"{CB}:home")])
     return _pair(rows)
 
 

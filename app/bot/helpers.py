@@ -112,3 +112,18 @@ async def find_template(service: UpCloudService, template_uuid: str) -> Template
 
 def ssh_key_count(raw: str) -> int:
     return len([line for line in raw.splitlines() if line.strip()])
+
+
+def account_id_of(bot_account) -> int | None:
+    """`account_id` akun aktif percakapan, atau None untuk mode satu akun."""
+    if bot_account is None:
+        return None
+    account_id = getattr(bot_account, "account_id", 0)
+    return int(account_id) or None
+
+
+def account_label_of(bot_account) -> str:
+    """Label akun untuk pesan/log; kosong di mode satu akun."""
+    if bot_account is None:
+        return ""
+    return str(getattr(bot_account, "label", "") or "")

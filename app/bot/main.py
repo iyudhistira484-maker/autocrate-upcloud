@@ -15,8 +15,14 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
-from app.bot.handlers import balance, common, create, presets, servers
-from app.bot.middleware import AllowedUsersMiddleware, DependenciesMiddleware
+from app.bot.accounts import BotAccountResolver
+from app.bot.handlers import accounts, balance, common, create, presets, servers
+from app.bot.middleware import (
+    AccountScopeMiddleware,
+    ActivityMiddleware,
+    AllowedUsersMiddleware,
+    DependenciesMiddleware,
+)
 from app.core.config import Settings
 from app.db.session import Database
 from app.upcloud.service import UpCloudService
@@ -34,20 +40,52 @@ def build_bot(settings: Settings) -> Bot:
     )
 
 
-def build_dispatcher(settings: Settings, service: UpCloudService, db: Database, *, storage=None) -> Dispatcher:
+def build_dispatcher(
+    settings: Settings,
+    service: UpCloudService,
+    db: Database,
+    *,
+    storage=None,
+    resolver: BotAccountResolver | None = None,
+    registry=None,
+) -> Dispatcher:
     dispatcher = Dispatcher(storage=storage or MemoryStorage())
 
-    # Middleware global: dependensi dulu, lalu allowlist.
+    resolver = resolver or BotAccountResolver(
+        db=db,
+        registry=registry,
+        fallback_service=service,
+        multi_account=settings.multi_account_enabled,
+    )
+
+    # Middleware global: dependensi dulu, allowlist, lalu pemilihan akun.
     dispatcher.message.middleware(DependenciesMiddleware(service, db))
     dispatcher.callback_query.middleware(DependenciesMiddleware(service, db))
     allowed = AllowedUsersMiddleware(settings.allowed_telegram_id_set)
     dispatcher.message.middleware(allowed)
     dispatcher.callback_query.middleware(allowed)
+    scope = AccountScopeMiddleware(resolver)
+    dispatcher.message.middleware(scope)
+    dispatcher.callback_query.middleware(scope)
+    # Paling dalam: catat kegagalan handler (termasuk nama akun aktif).
+    activity = ActivityMiddleware(db, dry_run=settings.dry_run)
+    dispatcher.message.middleware(activity)
+    dispatcher.callback_query.middleware(activity)
+
+    # Resolver dipakai handler /akun (didaftarkan lewat `bot_account_resolver`).
+    dispatcher["bot_account_resolver"] = resolver
 
     # Urutan router penting: alur yang punya state lebih dulu, lalu common.
     # Router modul bersifat singleton; `_attach` melepas parent lama agar
     # dispatcher baru (mis. di test) bisa memakai router yang sama.
-    for router in (create.router, servers.router, presets.router, balance.router, common.router):
+    for router in (
+        create.router,
+        servers.router,
+        presets.router,
+        balance.router,
+        accounts.router,
+        common.router,
+    ):
         router._parent_router = None  # noqa: SLF001 - aiogram tidak menyediakan API detach
         dispatcher.include_router(router)
     return dispatcher

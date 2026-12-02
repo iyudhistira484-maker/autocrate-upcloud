@@ -22,6 +22,7 @@ WELCOME = (
     "/list    daftar VPS\n"
     "/balance saldo akun\n"
     "/presets preset konfigurasi\n"
+    "/akun    pilih akun UpCloud\n"
     "/help    bantuan"
 )
 
@@ -35,6 +36,9 @@ HELP = (
     "Saldo kredit dan batas resource akun.\n\n"
     "<b>/presets</b>\n"
     "Buat VPS cepat dari preset konfigurasi. Konfirmasi tetap diminta.\n\n"
+    "<b>/akun</b>\n"
+    "Pilih akun UpCloud untuk percakapan ini. Pilihan disimpan per chat dan "
+    "dipakai semua perintah; data antar akun tidak pernah tercampur.\n\n"
     "<b>Catatan</b>\n"
     "Tombol Kembali dan Batal tersedia di setiap langkah. "
     "Password awal hanya ditampilkan sekali dan tidak disimpan."
@@ -376,3 +380,40 @@ def action_done(action: str, server: ServerDetail, dry_run: bool) -> str:
     if dry_run:
         lines += ["", dry_run_notice(True)]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Multi-akun
+# ---------------------------------------------------------------------------
+def account_picker(choices: list, current_id: int | None) -> str:
+    """Daftar akun yang bisa dipilih, dengan penanda akun aktif."""
+    lines = ["<b>Pilih akun UpCloud</b>", ""]
+    if not choices:
+        lines.append("Belum ada akun aktif. Tambahkan akun lewat dashboard (halaman Akun).")
+        return "\n".join(lines)
+    for item in choices:
+        tanda = " ✓" if item.id == current_id else ""
+        status = "" if item.is_active else " (nonaktif)"
+        bawaan = " · bawaan" if item.is_default else ""
+        lines.append(f"<code>{escape(item.slug)}</code> — {escape(item.label)}{bawaan}{status}{tanda}")
+    lines.append("")
+    lines.append("Pilihan berlaku untuk chat ini dan semua perintah berikutnya.")
+    return "\n".join(lines)
+
+
+def account_switched(choice) -> str:
+    return (
+        f"Akun aktif sekarang: <b>{escape(choice.label)}</b> "
+        f"(<code>{escape(choice.slug)}</code>)."
+    )
+
+
+def account_single_mode() -> str:
+    return (
+        "Instalasi ini memakai satu akun (MULTI_ACCOUNT_ENABLED=false). "
+        "Aktifkan multi-akun di .env lalu tambahkan akun lewat dashboard."
+    )
+
+
+def account_current(choice) -> str:
+    return f"Akun aktif: <b>{escape(choice.label)}</b> (<code>{escape(choice.slug)}</code>)"
