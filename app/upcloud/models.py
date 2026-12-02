@@ -288,6 +288,10 @@ class StorageDevice:
     address: str | None = None
 
 
+# Status VPS yang benar-benar berjalan di hypervisor dan memakai kuota akun.
+RUNNING_STATES = frozenset({"started", "maintenance"})
+
+
 @dataclass(frozen=True)
 class ServerSummary:
     """Bentuk dari `GET /server` (daftar: tanpa IP, tanpa storage)."""
@@ -308,8 +312,22 @@ class ServerSummary:
 
     @property
     def is_active(self) -> bool:
-        """VPS yang dihitung terhadap MAX_SERVERS."""
+        """VPS yang dihitung terhadap MAX_SERVERS.
+
+        `stopped` tetap dihitung: VPS-nya ada dan memakan slot, walau tidak
+        berjalan.
+        """
         return self.state != "pending_delete"
+
+    @property
+    def consumes_quota(self) -> bool:
+        """VPS yang memakai kuota core/memori akun.
+
+        Kuota akun UpCloud hanya terpakai selama VPS berjalan (`started` /
+        `maintenance`), jadi VPS `stopped` tidak mengurangi sisa kapasitas untuk
+        membuat VPS baru. `MAX_SERVERS` tetap dihitung lewat `is_active`.
+        """
+        return self.state in RUNNING_STATES
 
     @classmethod
     def from_api(cls, item: dict[str, Any]) -> "ServerSummary":

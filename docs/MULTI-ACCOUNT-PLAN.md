@@ -415,11 +415,11 @@ di atasnya; webhook Telegram (404/403/400/200); CLI semua subcommand; halaman
 error 404 ber-HTML dan redirect anonim ke `/login`; semua template ter-compile
 dengan filter asli; 12 halaman akun tidak memuat nominal saldo.
 
-Catatan yang **belum diubah (menunggu keputusan)**: `compute_capacity`
-menghitung VPS berstatus `stopped` sebagai pemakai kuota core/memory. Ini
-konservatif (aman, tidak pernah menjanjikan kapasitas berlebih), tetapi bisa
-membuat estimasi “sisa bisa create” terlalu pesimistis dibanding kuota UpCloud
-yang dihitung per akun.
+**Keputusan kapasitas (sudah dikerjakan):** kuota core/memori hanya dihitung
+dari VPS yang berjalan (`started`/`maintenance`); VPS `stopped`/`error` tidak
+lagi mengurangi sisa kuota, tetapi tetap memakai slot `MAX_SERVERS`
+(`is_active`). Lihat `ServerSummary.consumes_quota` dan
+`test_vps_stopped_tidak_memakai_kuota_tapi_tetap_memakai_slot`.
 
 ### Belum dikerjakan (Tahap 3–6)
 

@@ -709,3 +709,55 @@ def test_atribusi_pembuat_tidak_diambil_dari_akun_lain(multi_db) -> None:
     with multi_db.begin() as session:
         assert repo.get_created_server(session, "dry-sama", account_id=1) is not None
         assert repo.get_created_server(session, "dry-sama", account_id=2) is None
+
+
+def test_vps_stopped_tidak_memakai_kuota_tapi_tetap_memakai_slot() -> None:
+    """Keputusan produk: kuota core/memori hanya dari VPS berjalan.
+
+    VPS `stopped` tidak memakai kuota core/memori akun, tetapi tetap dihitung
+    terhadap MAX_SERVERS karena VPS-nya masih ada.
+    """
+    from datetime import datetime
+
+    from app.upcloud.capacity import compute_capacity
+    from app.upcloud.models import AccountInfo, Plan, ServerSummary
+
+    account = AccountInfo(
+        username="u", credits=100, total_credits=100,
+        resource_limits={"cores": 2, "memory": 2048, "storage_total": 51200},
+    )
+    plan = Plan(
+        name="1xCPU-1GB", core_number=1, memory_mb=1024, storage_size_gb=25,
+        storage_tier="maxiops", public_traffic_out_gb=0, family="g", current_offering=True,
+    )
+
+    def server(uuid: str, state: str) -> ServerSummary:
+        return ServerSummary(
+            uuid=uuid, title=uuid, hostname=f"{uuid}.example.com", zone="fi-hel1",
+            plan="1xCPU-1GB", state=state, core_number=2, memory_mb=4096,
+            created_at=datetime(2026, 1, 1), license_hourly=0,
+        )
+
+    kapasitas = compute_capacity(
+        account, [server("a", "stopped"), server("b", "stopped")], [plan],
+        storage_used_gb=0, max_servers=5,
+    )
+    assert kapasitas.cores_used == 0
+    assert kapasitas.memory_mb_used == 0
+    # 2 core sisa -> 2 VPS 1xCPU; slot juga tersisa 3.
+    assert kapasitas.for_plan("1xCPU-1GB").max_servers == 2
+
+    # Dua VPS berjalan memakai seluruh kuota.
+    penuh = compute_capacity(
+        account, [server("a", "started"), server("b", "maintenance")], [plan],
+        storage_used_gb=0, max_servers=5,
+    )
+    assert penuh.cores_used == 4
+    assert penuh.for_plan("1xCPU-1GB").max_servers == 0
+
+    # MAX_SERVERS tetap menghitung VPS stopped: 4 stopped + batas 5 -> sisa 1.
+    slot = compute_capacity(
+        account, [server(str(i), "stopped") for i in range(4)], [plan],
+        storage_used_gb=0, max_servers=5,
+    )
+    assert slot.for_plan("1xCPU-1GB").max_servers == 1
