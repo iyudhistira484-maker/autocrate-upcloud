@@ -359,6 +359,16 @@ pemilihan plan tidak menjadi sumber kesalahan baru.
   membuat pengguna memilih plan yang salah. Label kini memakai nama utuh, dan
   menambahkan memori hanya bila belum tercantum di nama.
 
+## [1.4.0] — 2026-12-02
+
+### Ditambahkan
+
+- 
+
+### Diperbaiki
+
+- 
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
