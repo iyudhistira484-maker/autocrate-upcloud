@@ -2163,3 +2163,82 @@ dialog.dialog::backdrop {
   white-space: nowrap;
   border: 0;
 }
+
+/* --------------------------------------------------------------------------
+   Form akun — dua kolom, bagian bernomor visual (fieldset + legend)
+   -------------------------------------------------------------------------- */
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.form-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.form-section + .form-section {
+  padding-top: var(--space-5);
+  border-top: var(--border-width) solid var(--border);
+}
+
+/* `legend` di dalam flex fieldset tidak ikut alur grid di sebagian browser,
+   jadi ditampilkan sebagai judul blok biasa. */
+.form-section > legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.form-section > legend .optional {
+  margin-left: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--neutral-bg);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  vertical-align: 1px;
+}
+
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.account-form .check input {
+  margin: 0;
+  accent-color: var(--accent-solid);
+}
+
+.panel-sub {
+  color: var(--text-muted);
+  max-width: 70ch;
+}
+
+.account-form .form-actions {
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+}
+
+/* Layar sempit: satu kolom, jarak tetap lega. */
+@media (max-width: 767px) {
+  .account-form {
+    padding: var(--space-4);
+  }
+
+  .field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

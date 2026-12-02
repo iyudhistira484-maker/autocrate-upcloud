@@ -227,3 +227,46 @@ async def test_balance_saldo_di_bawah_minimum(harness) -> None:
     assert "USD 0,00" not in text, harness.all_text()
     assert "di bawah ambang minimum" in text
     assert "Tambah kredit" in text
+
+
+# ---------------------------------------------------------------------------
+# VPS yang sudah hilang (tombol dari pesan lama)
+# ---------------------------------------------------------------------------
+HILANG = "00000000-0000-4000-8000-0000000000ff"
+
+
+def _siapkan_hilang(harness) -> None:
+    from app.core.errors import UpCloudNotFoundError
+
+    err = UpCloudNotFoundError(status_code=404, error_code="SERVER_NOT_FOUND")
+    harness.service.client.fail("GET", f"/server/{HILANG}", err)
+    harness.service.client.fail("POST", f"/server/{HILANG}/start", err)
+    harness.service.client.fail("POST", f"/server/{HILANG}/stop", err)
+    harness.service.client.fail("DELETE", f"/server/{HILANG}", err)
+
+
+async def test_aksi_pada_vps_yang_sudah_hilang_memberi_jalan_keluar(harness) -> None:
+    """Dulu hanya "Tidak berhasil / Sumber daya tidak ditemukan" tanpa solusi."""
+    await seed_server(harness)
+    _siapkan_hilang(harness)
+
+    await harness.click(f"act:start:{HILANG}")
+
+    teks = harness.last_text()
+    assert "sudah tidak ada" in teks
+    assert "Daftar VPS" in teks, "tidak ada daftar pengganti"
+    assert "Sumber daya tidak ditemukan" not in teks
+    # Tombol pada daftar baru harus bisa dipakai lagi.
+    tombol = [cb for row in harness.last_markup_rows() for _label, cb in row]
+    assert any(cb.startswith("act:server:") for cb in tombol)
+
+
+async def test_hapus_vps_yang_sudah_hilang_tidak_menampilkan_galat_mentah(harness) -> None:
+    await seed_server(harness)
+    _siapkan_hilang(harness)
+
+    await harness.click(f"act:delete:{HILANG}")
+
+    teks = harness.last_text()
+    assert "sudah tidak ada" in teks
+    assert "Daftar VPS" in teks

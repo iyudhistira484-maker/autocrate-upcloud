@@ -49,8 +49,19 @@ def test_radius_berlapis_dan_bayangan_terbatas(client) -> None:
 
     css = _css(client)
     # Bulat penuh hanya untuk badge status dan nomor langkah, bukan tombol.
-    pill_users = set(re.findall(r"\.([\w-]+)[^{]*\{[^}]*radius-pill", css))
-    assert pill_users <= {"badge", "start-steps"}, pill_users
+    # Ambil nama kelas dari selektor (bukan dari nilai seperti `-0.005em`).
+    # Hanya selektor terakhir sebelum `{` yang menentukan pemakai token; token
+    # boleh dipakai pada kelas maupun turunannya (`.badge`, `.form-section > legend .optional`).
+    # Pemakai = kelas terakhir pada selektor terakhir sebelum `{`; hanya itu
+    # yang benar-benar diberi bentuk pil.
+    selektor_pill = re.findall(r"([^{}]+)\{[^}]*var\(--radius-pill\)", css)
+    pill_users = set()
+    for blok in selektor_pill:
+        terakhir = blok.split(",")[-1]
+        kelas = re.findall(r"\.([a-zA-Z][\w-]*)", terakhir)
+        if kelas:
+            pill_users.add(kelas[-1])
+    assert pill_users <= {"badge", "start-steps", "optional"}, pill_users
 
     # Bayangan hanya tiga tingkat + overlay dialog; tidak ada nama bebas.
     shadow_tokens = set(re.findall(r"(--shadow[\w-]*):", tokens))
@@ -278,7 +289,8 @@ def test_tidak_ada_skrip_inline(client) -> None:
         body = visitor.get(path).text
         inline = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", body)
         assert not inline, f"skrip inline di {path} akan diblokir CSP: {inline[:2]}"
-        assert '<script src="/static/js/theme-init.js">' in body, path
+        # URL boleh memuat cache buster `?v=<versi>` (sejak 1.2.0).
+        assert re.search(r'<script src="/static/js/theme-init\.js(\?v=[^"]*)?"', body), path
 
 
 def test_theme_init_tersedia_di_static(client) -> None:

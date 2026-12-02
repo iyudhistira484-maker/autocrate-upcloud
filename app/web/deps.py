@@ -270,6 +270,12 @@ class PageContext(dict):
         super().__init__(**values)
 
 
+def _versi_aset() -> str:
+    from app import __version__
+
+    return __version__()
+
+
 def page_context(
     request: Request, *, active_nav: str, extra: dict[str, Any] | None = None
 ) -> PageContext:
@@ -307,6 +313,10 @@ def page_context(
     return PageContext(
         settings=get_settings(request),
         active_nav=active_nav,
+        # Cache buster: URL aset ikut versi aplikasi, sehingga setelah upgrade
+        # browser tidak memakai CSS/JS lama (penyebab tampilan "setengah jadi"):
+        # /static/css/app.css?v=1.2.0
+        asset_version=_versi_aset(),
         butuh_akun=butuh_akun,
         csrf_token=ensure_csrf_token(request),
         flashes=pop_flashes(request),
