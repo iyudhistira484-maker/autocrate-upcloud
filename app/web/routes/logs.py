@@ -1,4 +1,14 @@
-"""Log aktivitas: baca saja, dengan filter dan paginasi."""
+"""Log aktivitas: baca saja, dengan filter dan paginasi.
+
+Dua tampilan:
+
+- **Per akun** (bawaan): hanya log akun yang sedang dibuka (`/a/{slug}/logs`).
+  Aktivitas akun lain bukan urusan halaman ini.
+- **Lintas akun** (`/a/{slug}/logs?akun=semua`): satu daftar gabungan semua akun,
+  untuk admin yang perlu melihat riwayat seluruh instalasi. Setiap baris diberi
+  penanda akun karena `activity_logs.id` berurutan global — tanpa penanda,
+  baris dari akun berbeda tampak seperti satu urutan yang sama.
+"""
 
 from __future__ import annotations
 
@@ -50,6 +60,9 @@ ACTION_LABELS = {
 
 PERIODS = (1, 7, 30, 90)
 
+# Nilai filter akun: "" = akun aktif, "semua" = lintas akun, atau slug tertentu.
+ALL_ACCOUNTS = "semua"
+
 
 def _fetch(
     db: Database,
@@ -70,6 +83,39 @@ def _account_id(request: Request) -> int:
     return DEFAULT_ACCOUNT_ID
 
 
+def _account_choices(request: Request) -> list[dict[str, str]]:
+    """Daftar akun untuk pemilih di halaman log (kosong di mode satu akun)."""
+    active = getattr(request.state, "account", None)
+    registry = getattr(request.app.state, "registry", None)
+    if active is None or not active.multi or registry is None:
+        return []
+    try:
+        snapshots = registry.store.list_snapshots()
+    except Exception:  # pragma: no cover - DB belum siap
+        return []
+    return [{"slug": item.slug, "label": item.label or item.slug} for item in snapshots]
+
+
+def _resolve_account_filter(
+    request: Request, akun: str
+) -> tuple[int | None, str]:
+    """Tentukan filter akun untuk query.
+
+    Mengembalikan `(account_id, mode)` dengan mode `"satu"` atau `"lintas"`.
+    Nilai yang tidak dikenal diabaikan (kembali ke akun aktif) supaya URL aneh
+    tidak membuka data akun lain tanpa sengaja.
+    """
+    if akun == ALL_ACCOUNTS:
+        return None, "lintas"
+    if akun:
+        registry = getattr(request.app.state, "registry", None)
+        if registry is not None:
+            snapshot = registry.store.get_by_slug(akun)
+            if snapshot is not None:
+                return int(snapshot.id), "satu"
+    return _account_id(request), "satu"
+
+
 @router.get("/logs", response_class=HTMLResponse)
 async def logs_list(
     request: Request,
@@ -78,6 +124,7 @@ async def logs_list(
     status: str = "",
     actor: str = "",
     days: str = "",
+    akun: str = "",
     page: int = 1,
 ) -> Response:
     db = get_db(request)
@@ -94,9 +141,12 @@ async def logs_list(
     else:
         days = ""
 
+    account_filter, account_mode = _resolve_account_filter(request, akun)
+    akun = ALL_ACCOUNTS if account_mode == "lintas" else (akun if akun else "")
+
     filters = LogFilter(
-        # Log dibatasi ke akun aktif: aktivitas akun lain bukan urusan halaman ini.
-        account_id=_account_id(request),
+        # `None` = semua akun (hanya bila diminta eksplisit lewat ?akun=semua).
+        account_id=account_filter,
         action=action or None,
         status=status if status in {"ok", "failed"} else None,
         actor_kind=actor if actor in {"web", "telegram", "system"} else None,
@@ -122,6 +172,7 @@ async def logs_list(
             "status": status,
             "actor": actor,
             "days": days,
+            "akun": akun,
         }.items()
         if value
     }
@@ -145,9 +196,26 @@ async def logs_list(
         "periods": [(str(days_value), f"{days_value} hari terakhir") for days_value in PERIODS],
         "filters_active": bool(params),
         "action_label": lambda value: ACTION_LABELS.get(value, value),
+        "account_choices": _account_choices(request),
+        "account_filter": akun,
+        "account_mode": account_mode,
+        "account_names": _account_names(request),
     }
     return request.app.state.templates.TemplateResponse(request, "pages/logs.html", context)
 
 
 def action_label(action: str) -> str:
     return ACTION_LABELS.get(action, action)
+
+
+def _account_names(request: Request) -> dict[int, str]:
+    """Peta `account_id` -> label akun, untuk penanda di tampilan lintas akun."""
+    active = getattr(request.state, "account", None)
+    registry = getattr(request.app.state, "registry", None)
+    if active is None or not active.multi or registry is None:
+        return {}
+    try:
+        snapshots = registry.store.list_snapshots()
+    except Exception:  # pragma: no cover
+        return {}
+    return {item.id: (item.label or item.slug) for item in snapshots}

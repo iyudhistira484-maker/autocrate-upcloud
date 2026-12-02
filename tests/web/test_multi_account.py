@@ -761,3 +761,91 @@ def test_vps_stopped_tidak_memakai_kuota_tapi_tetap_memakai_slot() -> None:
         storage_used_gb=0, max_servers=5,
     )
     assert slot.for_plan("1xCPU-1GB").max_servers == 1
+
+
+# ---------------------------------------------------------------------------
+# Log lintas akun
+# ---------------------------------------------------------------------------
+def _seed_log(multi_db, account_id: int, message: str, *, actor_id: str = "admin") -> None:
+    from app.db import repository as repo
+
+    with multi_db.begin() as session:
+        repo.add_log(
+            session,
+            actor_kind="web",
+            actor_id=actor_id,
+            action="create_server",
+            status="ok",
+            target_type="server",
+            target_label=message,
+            message=message,
+            account_id=account_id,
+        )
+
+
+def test_log_bawaan_hanya_akun_aktif(multi_client, multi_db) -> None:
+    """Tanpa parameter, halaman Log tidak boleh membocorkan akun lain."""
+    _seed_log(multi_db, 1, "milik-produksi.example.com")
+    _seed_log(multi_db, 2, "milik-lab.example.com")
+    _login(multi_client)
+
+    body = multi_client.get("/a/lab/logs").text
+    assert "milik-lab.example.com" in body
+    assert "milik-produksi.example.com" not in body
+    # Pilihan "semua akun" tersedia karena multi-akun aktif.
+    assert 'value="semua"' in body
+
+
+def test_log_lintas_akun_menampilkan_semua_dengan_penanda(multi_client, multi_db) -> None:
+    _seed_log(multi_db, 1, "milik-produksi.example.com")
+    _seed_log(multi_db, 2, "milik-lab.example.com")
+    _login(multi_client)
+
+    body = multi_client.get("/a/lab/logs?akun=semua").text
+    assert "milik-lab.example.com" in body
+    assert "milik-produksi.example.com" in body
+    assert "Tampilan lintas akun" in body
+    # Setiap baris diberi nama akunnya.
+    assert 'class="log-account"' in body
+    assert "Produksi" in body
+
+
+def test_log_filter_akun_lain_lewat_slug(multi_client, multi_db) -> None:
+    _seed_log(multi_db, 1, "milik-produksi.example.com")
+    _seed_log(multi_db, 2, "milik-lab.example.com")
+    _login(multi_client)
+
+    body = multi_client.get("/a/lab/logs?akun=produksi").text
+    assert "milik-produksi.example.com" in body
+    assert "milik-lab.example.com" not in body
+
+
+def test_log_slug_tidak_dikenal_kembali_ke_akun_aktif(multi_client, multi_db) -> None:
+    """URL aneh tidak boleh berubah menjadi "semua akun" tanpa sengaja."""
+    _seed_log(multi_db, 1, "milik-produksi.example.com")
+    _seed_log(multi_db, 2, "milik-lab.example.com")
+    _login(multi_client)
+
+    body = multi_client.get("/a/lab/logs?akun=tidak-ada").text
+    assert "milik-lab.example.com" in body
+    assert "milik-produksi.example.com" not in body
+    assert "Tampilan lintas akun" not in body
+
+
+def test_log_lintas_akun_menjaga_filter_lain(multi_client, multi_db) -> None:
+    _seed_log(multi_db, 1, "cari-ini.example.com")
+    _seed_log(multi_db, 2, "cari-ini.example.com")
+    _seed_log(multi_db, 2, "bukan-target.example.com")
+    _login(multi_client)
+
+    body = multi_client.get("/a/lab/logs?akun=semua&q=cari-ini").text
+    assert body.count('class="log-row"') == 2
+    assert "bukan-target.example.com" not in body
+
+
+def test_log_hanya_dua_akun_saja_tanpa_duplikat(multi_client, multi_db) -> None:
+    """Akun aktif tidak muncul dua kali di pemilih akun."""
+    _seed_log(multi_db, 2, "satu-baris.example.com")
+    _login(multi_client)
+    body = multi_client.get("/a/lab/logs").text
+    assert body.count(">Lab (akun ini)<") <= 1

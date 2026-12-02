@@ -451,6 +451,57 @@ aplikasi nyata + webhook: `/akun` → daftar akun, klik akun lab → baris
 `bot_sessions` chat 111 berisi `account_id` akun lab, `/balance` memakai akun itu,
 dan `activity_logs` mencatat `bot_error` dengan `account_id` yang benar per akun.
 
+## 10. Tahap 5 — Log lintas akun
+
+Halaman Log tetap **per akun** sebagai bawaan. Admin bisa meminta satu daftar
+gabungan lewat `?akun=semua`, dan setiap baris diberi penanda akun
+(`activity_logs.id` berurutan global, jadi tanpa penanda baris dari akun berbeda
+tampak seperti satu urutan).
+
+| Perilaku | Hasil |
+|---|---|
+| `/a/lab/logs` | hanya log akun lab |
+| `/a/lab/logs?akun=semua` | semua akun + penanda akun per baris + keterangan di atas tabel |
+| `/a/lab/logs?akun=produksi` | log akun lain yang disebut eksplisit (untuk admin) |
+| `/a/lab/logs?akun=ngawur` | kembali ke akun aktif — URL aneh **tidak** membuka semua akun |
+| filter `q`, aksi, status, aktor, periode | tetap berlaku di kedua mode |
+| mode satu akun | pemilih akun tidak dirender sama sekali |
+
+Berkas: `app/web/routes/logs.py` (`_resolve_account_filter`, `_account_choices`,
+`_account_names`), `app/web/templates/pages/logs.html` (select akun + penanda),
+`app/web/static/css/app.css` (kolom tambahan, termasuk tampilan mobile).
+
+Tes: 6 kasus di `tests/web/test_multi_account.py` (bawaan per akun, lintas akun,
+filter akun lain, slug tak dikenal, filter lain tetap jalan, tidak ada duplikat).
+Uji manual: 37 log dari 4 akun → halaman per akun 8/7 baris, `?akun=semua` 20 + 17
+baris pada dua halaman, `?akun=produksi` 7 baris.
+
+## 11. Tahap 6 — panduan upgrade
+
+`docs/UPGRADE-MULTI-AKUN.md`: langkah untuk instalasi berjalan (satu akun dari
+`.env`) → multi-akun tanpa kehilangan data.
+
+Isi: backup SQLite dengan `.backup` (bukan `cp`, karena WAL), membuat
+`ACCOUNTS_ENCRYPTION_KEY`, `db-init` sebelum aplikasi baru dinyalakan,
+memindahkan token `.env` ke akun database dengan `account-add --from-env`,
+checklist verifikasi 17 butir, penanganan masalah (kunci salah, akun tidak
+muncul, halaman 404, data lama "hilang"), cara kembali ke versi lama, dan
+catatan keamanan.
+
+Perintah CLI baru yang dibutuhkan panduan (sebelumnya tidak ada):
+
+- `account-add --from-env` — ambil token dari `UPCLOUD_API_TOKEN` tanpa diketik
+  ulang dan tanpa masuk riwayat shell.
+- `account-add --min-credits` / `--max-monthly-cost` — batas per akun dari CLI.
+
+Alur panduan **diuji ujung ke ujung** pada DB v1 asli (1 preset, 21 log):
+`db-init` → skema 2 + backup `pre-v1-….db`, `account-add --from-env` → akun 1
+bawaan, aplikasi baru jalan dengan `/healthz` ok, `/readyz` ready, URL lama 307 ke
+`/a/produksi/…`, preset & log lama utuh, `/settings` 200, dan `/a/ngawur/` 404.
+Skenario kunci salah juga diuji: halaman menampilkan pesan "Token akun tidak bisa
+didekripsi: ACCOUNTS_ENCRYPTION_KEY berbeda dari saat token disimpan" (409),
+persis seperti yang dijanjikan panduan §5.
+
 ### Belum dikerjakan (Tahap 3–6)
 
 CRUD akun di web sudah ada (bagian dari Tahap 3 rencana awal); yang tersisa:

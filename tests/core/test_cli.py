@@ -181,3 +181,76 @@ def test_check_config_tanpa_env_file_tetap_jalan(capsys) -> None:
     out = capsys.readouterr().out
     assert "Ringkasan konfigurasi" in out
     assert code in (0, 1)
+
+
+# ---------------------------------------------------------------------------
+# account-add: jalur upgrade dari .env
+# ---------------------------------------------------------------------------
+def _akun_env(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+pysqlite:///{tmp_path / 'upgraded.db'}")
+    monkeypatch.setenv("ACCOUNTS_ENCRYPTION_KEY", "kunci-upgrade-uji-0123456789abcdef")
+    monkeypatch.setenv("MULTI_ACCOUNT_ENABLED", "true")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+
+
+def test_account_add_from_env_memindahkan_token_env(tmp_path: Path, monkeypatch, capsys) -> None:
+    _akun_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("UPCLOUD_API_TOKEN", "ucat_dari_env_1234567890")
+    try:
+        code = cli.main(
+            [
+                "account-add",
+                "--slug",
+                "produksi",
+                "--label",
+                "Produksi",
+                "--default",
+                "--from-env",
+                "--max-servers",
+                "3",
+                "--min-credits",
+                "5",
+                "--max-monthly-cost",
+                "40",
+            ]
+        )
+    finally:
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Akun 'produksi' ditambahkan" in out
+    # Token tidak pernah dicetak utuh.
+    assert "ucat_dari_env_1234567890" not in out
+    assert "…7890" in out
+
+
+def test_account_add_from_env_tanpa_token_ditolak(tmp_path: Path, monkeypatch, capsys) -> None:
+    _akun_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("UPCLOUD_API_TOKEN", "")
+    try:
+        code = cli.main(["account-add", "--slug", "produksi", "--from-env"])
+    finally:
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+
+    assert code == 2
+    assert "UPCLOUD_API_TOKEN" in capsys.readouterr().err
+
+
+def test_account_add_dari_stdin_tetap_berjalan(tmp_path: Path, monkeypatch) -> None:
+    """Tanpa --from-env, token dibaca stdin seperti sebelumnya."""
+    _akun_env(tmp_path, monkeypatch)
+    _stdin("ucat_manual_1234567890\n")
+    try:
+        code = cli.main(["account-add", "--slug", "lab", "--label", "Lab"])
+    finally:
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+    assert code == 0

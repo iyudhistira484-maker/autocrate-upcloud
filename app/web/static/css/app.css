@@ -1462,6 +1462,18 @@ dialog.dialog::backdrop {
   overflow-wrap: anywhere;
 }
 
+.log-account {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Tampilan lintas akun menambah satu kolom penanda akun. */
+.log-list[data-mode="lintas"] .log-row {
+  grid-template-columns: 148px 108px 96px 132px minmax(0, 1fr) 92px;
+}
+
 .log-action {
   font-weight: 600;
 }
@@ -1505,9 +1517,14 @@ dialog.dialog::backdrop {
 
   .log-time,
   .log-actor,
+  .log-account,
   .log-target,
   .log-message {
     grid-column: 1 / -1;
+  }
+
+  .log-list[data-mode="lintas"] .log-row {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 
