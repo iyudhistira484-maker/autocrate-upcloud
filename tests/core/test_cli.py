@@ -254,3 +254,17 @@ def test_account_add_dari_stdin_tetap_berjalan(tmp_path: Path, monkeypatch) -> N
 
         get_settings.cache_clear()
     assert code == 0
+
+
+def test_check_config_menandai_nilai_contoh_yang_belum_diisi(tmp_path) -> None:
+    """Regresi: placeholder .env.example dulu dilaporkan 'terisi'."""
+    env = tmp_path / ".env"
+    env.write_text(
+        "UPCLOUD_API_TOKEN=ganti-dengan-token-upcloud\n"
+        "TELEGRAM_BOT_TOKEN=123456:ganti-dengan-token-bot\n"
+        "SESSION_SECRET=" + "x" * 40 + "\n"
+        "ADMIN_PASSWORD_HASH=$argon2id$v=19$m=65536,t=3,p=4$abc$def\n"
+        "ALLOWED_TELEGRAM_IDS=111\n",
+        encoding="utf-8",
+    )
+    assert cli.main(["check-config", "--env-file", str(env)]) == 1

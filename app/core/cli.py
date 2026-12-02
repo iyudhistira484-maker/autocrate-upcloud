@@ -120,8 +120,28 @@ def cmd_check_config(args: argparse.Namespace) -> int:
             return 2
 
     problems = settings.startup_problems()
+
+    # Nilai contoh dari .env.example mudah tertinggal apa adanya. Tanpa
+    # pemeriksaan ini, `check-config` melaporkan "terisi" untuk placeholder dan
+    # pengguna bingung kenapa aplikasi menolak jalan.
+    def _placeholder(nilai: str) -> str:
+        return "belum diisi (masih contoh)" if "ganti-dengan" in nilai.lower() else ""
+
+    placeholder = {
+        "UPCLOUD_API_TOKEN": _placeholder(settings.upcloud_token),
+        "TELEGRAM_BOT_TOKEN": _placeholder(settings.telegram_bot_token.get_secret_value()),
+    }
+    for nama, pesan in placeholder.items():
+        if pesan:
+            problems.append(f"{nama} {pesan}. Isi dengan nilai asli dari UpCloud/BotFather.")
+
+    def _status_token(nama: str, ada: bool) -> str:
+        if placeholder[nama]:
+            return placeholder[nama]
+        return "terisi" if ada else "kosong"
+
     checks = [
-        ("UPCLOUD_API_TOKEN", "terisi" if settings.has_upcloud_token else "kosong"),
+        ("UPCLOUD_API_TOKEN", _status_token("UPCLOUD_API_TOKEN", settings.has_upcloud_token)),
         ("DRY_RUN", "true" if settings.dry_run else "false"),
         (
             "ADMIN_PASSWORD_HASH",

@@ -74,7 +74,13 @@ class Settings(BaseSettings):
     session_secret: SecretStr = SecretStr("")
     session_cookie_name: str = "autocrate_session"
     session_max_age_seconds: int = Field(default=43_200, ge=300, le=604_800)
+    # "auto" = secure hanya bila PUBLIC_BASE_URL https. Untuk akses **http**
+    # (mis. IP:8000 atau uji lokal) nilai ini WAJIB false: browser membuang
+    # cookie Secure di atas http, sehingga login gagal 403 "sesi kedaluwarsa".
     session_cookie_secure: str = "auto"
+    # Tulis "http://IP:8000" bila sengaja memakai http. Ini juga mematikan
+    # HSTS, supaya browser tidak dipaksa https ke host yang tidak punya TLS.
+    allow_insecure_http: bool = False
     public_base_url: str = "http://localhost:8000"
     login_rate_limit_attempts: int = Field(default=5, ge=1, le=100)
     login_rate_limit_window_seconds: int = Field(default=300, ge=30, le=86_400)
@@ -193,6 +199,11 @@ class Settings(BaseSettings):
         return self.session_cookie_secure == "true"
 
     @property
+    def hsts_enabled(self) -> bool:
+        """HSTS hanya untuk https, dan tidak dipaksa bila pengguna memilih http."""
+        return self.is_https and not self.allow_insecure_http
+
+    @property
     def is_production(self) -> bool:
         return self.app_env == "production"
 
@@ -209,6 +220,18 @@ class Settings(BaseSettings):
             problems.append("TELEGRAM_BOT_TOKEN kosong; bot tidak akan berjalan.")
         if self.telegram_use_webhook and not self.telegram_webhook_secret.get_secret_value():
             problems.append("TELEGRAM_WEBHOOK_SECRET wajib diisi bila TELEGRAM_USE_WEBHOOK=true.")
+        # Kombinasi yang membuat dashboard tidak bisa dipakai sama sekali:
+        # https dikonfigurasi (Secure/HSTS aktif) tetapi aksesnya http.
+        if (
+            self.session_cookie_secure == "auto"
+            and self.is_https
+            and self.allow_insecure_http
+        ):
+            problems.append(
+                "PUBLIC_BASE_URL memakai https tetapi ALLOW_INSECURE_HTTP=true: "
+                "cookie sesi akan dibuang browser dan login gagal. Hapus salah satunya."
+            )
+
         if self.multi_account_enabled:
             accounts_key = self.accounts_encryption_key.get_secret_value().strip()
             if not accounts_key:

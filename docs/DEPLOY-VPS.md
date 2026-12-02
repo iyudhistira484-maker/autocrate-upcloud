@@ -1,0 +1,324 @@
+# Deploy ke VPS dari nol
+
+Panduan ini mengasumsikan: **VPS baru Ubuntu 24.04**, Anda punya akses SSH,
+dan belum ada apa pun terpasang. Waktu ±15 menit, ditambah ±5 menit menunggu
+image.
+
+Tiga jalur, pilih satu:
+
+| Jalur | Cocok untuk | Butuh domain? |
+|---|---|---|
+| **A. Coba cepat** (IP + port 8000) | uji coba dulu, jaringan lokal | tidak |
+| **B. Produksi** (domain + Caddy/TLS) | dipakai sehari-hari | ya |
+| **C. Tanpa Docker** | tidak mau Docker, pakai systemd | tidak |
+
+> **Penting sebelum mulai:** baca "Kenapa https vs http penting" di bawah.
+> Salah pilih di sini adalah penyebab #1 login gagal 403 "sesi kedaluwarsa".
+
+---
+
+## 0. Siapkan yang dibutuhkan (sekali, di semua jalur)
+
+### a. Token UpCloud
+
+1. Masuk <https://hub.upcloud.com> → **Account → API tokens → Create token**.
+2. Simpan tokennya; ia hanya tampil sekali.
+
+### b. Token bot Telegram
+
+1. Chat `@BotFather` → `/newbot` → ikuti instruksi.
+2. Simpan token `123456:ABC...`.
+3. Cari **id Telegram Anda**: chat `@userinfobot`, ia membalas `Id: 123456789`.
+
+### c. Masuk ke VPS
+
+```bash
+ssh root@IP_VPS
+apt update && apt upgrade -y
+```
+
+### d. Pasang Docker
+
+```bash
+curl -fsSL https://get.docker.com | sh
+docker --version && docker compose version
+```
+
+---
+
+## Jalur A — coba cepat, akses lewat http://IP:8000
+
+Cocok untuk melihat tampilannya dulu. **Jangan dipakai terbuka di internet**:
+sandi dan sesi lewat http tanpa enkripsi.
+
+```bash
+apt install -y git
+git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git /opt/autocrate
+cd /opt/autocrate
+git checkout v1.1.1          # versi rilis, bukan main
+```
+
+### 1. Buat `.env` otomatis
+
+```bash
+python3 -m venv /tmp/setup && /tmp/setup/bin/pip -q install argon2-cffi pydantic-settings python-dotenv
+/tmp/setup/bin/python -m scripts.setup_env --domain http://IP_VPS:8000
+```
+
+Skrip akan:
+- meminta **sandi admin** (tersembunyi, minimal 12 karakter),
+- membuat `SESSION_SECRET` dan `ACCOUNTS_ENCRYPTION_KEY` acak,
+- mengisi `ADMIN_PASSWORD_HASH` (dikutip tunggal karena mengandung `$`),
+- menyetel `ALLOWED_HOSTS`, `PUBLIC_BASE_URL`,
+- **mematikan cookie `Secure` dan HSTS** karena ini http,
+- `chmod 600 .env`,
+- menjalankan `check-config` di akhir.
+
+### 2. Isi token yang tersisa
+
+```bash
+nano .env
+```
+
+Ganti tiga baris ini:
+
+```ini
+UPCLOUD_API_TOKEN=ucat_...        # token langkah 0a
+TELEGRAM_BOT_TOKEN=123456:ABC...  # token langkah 0b
+ALLOWED_TELEGRAM_IDS=123456789    # id Anda dari langkah 0b
+```
+
+Periksa lagi:
+
+```bash
+docker compose run --rm web python -m app.core.cli check-config
+```
+
+Harus berakhir `Tidak ada masalah konfigurasi yang terdeteksi.`
+Kalau ada `belum diisi (masih contoh)`, berarti ada baris yang terlewat.
+
+### 3. Buka port 8000 (khusus jalur coba)
+
+Secara bawaan aplikasi hanya mendengarkan di `127.0.0.1`. Untuk mencoba dari
+komputer Anda:
+
+```bash
+sed -i 's|"127.0.0.1:8000:8000"|"8000:8000"|' docker-compose.yml
+```
+
+Lalu **batasi akses** dengan firewall ke IP Anda saja:
+
+```bash
+apt install -y ufw
+ufw allow from IP_RUMAH_ANDA to any port 8000 proto tcp
+ufw allow 22/tcp
+ufw enable
+```
+
+### 4. Nyalakan
+
+```bash
+docker compose up -d --build      # ±2–4 menit pada build pertama
+docker compose ps                 # web harus "running (healthy)"
+```
+
+### 5. Buka
+
+`http://IP_VPS:8000` → login `admin` + sandi yang Anda buat tadi.
+
+**Pertama kali masuk, aplikasi mengarahkan Anda ke halaman Akun** — tambahkan
+akun UpCloud di sana (tempel token dari langkah 0a). Setelah itu daftar VPS
+bisa dibuka.
+
+---
+
+## Jalur B — produksi: domain + https (disarankan)
+
+Sama seperti jalur A sampai langkah 2, dengan tiga perbedaan:
+
+### 1. Arahkan domain ke VPS
+
+Di DNS registrar: `A record` → `panel.contoh.com` → `IP_VPS`. Tunggu propagasi.
+
+### 2. Buat `.env` untuk https
+
+```bash
+/tmp/setup/bin/python -m scripts.setup_env --domain panel.contoh.com
+```
+
+Tanpa `http://`, skrip menyimpulkan https: cookie `Secure` tetap aktif, HSTS
+aktif.
+
+### 3. Pasang reverse proxy + TLS otomatis (Caddy)
+
+```bash
+apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+  | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+  | tee /etc/apt/sources.list.d/caddy-stable.list
+apt update && apt install -y caddy
+```
+
+Repo sudah menyertakan contoh siap pakai (sudah mengatur HSTS, batas ukuran
+body, dan `X-Forwarded-For` yang benar — jangan ditulis ulang sendiri):
+
+```bash
+cp deploy/Caddyfile.example /etc/caddy/Caddyfile
+sed -i 's/panel.contoh.id/panel.contoh.com/' /etc/caddy/Caddyfile
+systemctl reload caddy
+```
+
+Tambahkan juga di `.env` karena sekarang di belakang proxy:
+
+```ini
+TRUSTED_PROXY_HEADERS=true     # agar rate limit login memakai IP asli, bukan IP Caddy
+```
+
+Caddy mengurus sertifikat Let's Encrypt sendiri. **Jangan** ubah port di
+`docker-compose.yml` — biarkan `127.0.0.1:8000` supaya hanya Caddy yang
+menjangkau aplikasi.
+
+### 4. Bot: pilih satu cara
+
+| Cara | Setelan `.env` | Perintah |
+|---|---|---|
+| **Webhook** (disarankan bila punya domain) | `TELEGRAM_USE_WEBHOOK=true` | `docker compose up -d` |
+| Polling | `TELEGRAM_USE_WEBHOOK=false` | `docker compose --profile bot up -d` |
+
+Jangan jalankan keduanya: Telegram hanya mengizinkan satu mekanisme per token.
+
+---
+
+## Jalur C — tanpa Docker (systemd)
+
+```bash
+apt install -y python3.12 python3.12-venv git sqlite3
+id -u autocrate &>/dev/null || useradd -r -s /usr/sbin/nologin -d /var/lib/autocrate autocrate
+mkdir -p /opt/autocrate /var/lib/autocrate
+git clone https://github.com/iyudhistira484-maker/autocrate-upcloud.git /opt/autocrate
+cd /opt/autocrate && git checkout v1.1.1
+
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+Unit systemd di repo mengasumsikan **path tertentu** — ikuti apa adanya agar
+tidak perlu mengedit:
+
+| Hal | Path yang diharapkan |
+|---|---|
+| kode + venv | `/opt/autocrate-upcloud` |
+| berkas env | `/etc/autocrate/autocrate.env` |
+| database | `/var/lib/autocrate/autocrate.db` |
+
+```bash
+mv /opt/autocrate /opt/autocrate-upcloud        # bila tadi memakai nama lain
+
+mkdir -p /etc/autocrate
+mv /opt/autocrate-upcloud/.env /etc/autocrate/autocrate.env
+chmod 600 /etc/autocrate/autocrate.env
+sed -i 's|^DATABASE_URL=.*|DATABASE_URL=sqlite+pysqlite:////var/lib/autocrate/autocrate.db|' \
+  /etc/autocrate/autocrate.env
+
+cp /opt/autocrate-upcloud/deploy/autocrate-web.service /etc/systemd/system/
+chown -R autocrate:autocrate /var/lib/autocrate /opt/autocrate-upcloud
+
+sudo -u autocrate /opt/autocrate-upcloud/.venv/bin/python -m app.core.cli db-init
+systemctl daemon-reload
+systemctl enable --now autocrate-web
+systemctl status autocrate-web --no-pager
+```
+
+Bot (bila memakai polling): `deploy/autocrate-bot.service` dengan cara sama.
+
+---
+
+## Setelah jalan — periksa lima hal ini
+
+```bash
+# 1. proses sehat
+docker compose ps                                  # atau: systemctl status autocrate-web
+curl -fsS localhost:8000/healthz                   # {"status":"ok","version":"1.1.1",...}
+curl -fsS localhost:8000/readyz                    # {"status":"ready","database":"ok"}
+
+# 2. login berhasil
+#    (buka browser, jangan hanya percaya curl)
+
+# 3. akun UpCloud terbaca
+docker compose exec web python -m app.core.cli account-list
+
+# 4. mode aman dulu
+docker compose exec web python -m app.core.cli check-config   # DRY_RUN true
+
+# 5. bot menjawab
+#    kirim /start ke bot Anda
+```
+
+### Ganti dari DRY_RUN ke sungguhan
+
+Setelah yakin tampilannya benar:
+
+```bash
+sed -i 's/^DRY_RUN=.*/DRY_RUN=false/' .env
+docker compose up -d
+```
+
+Mulai dari membuat **satu** VPS kecil, lalu hapus. Baru setelah itu dipakai
+sehari-hari.
+
+---
+
+## Kenapa https vs http penting (penyebab #1 login gagal)
+
+Bila `PUBLIC_BASE_URL` memakai `https://` tetapi Anda membuka `http://IP:8000`:
+
+1. aplikasi mengirim cookie sesi dengan atribut **`Secure`**,
+2. browser **membuang** cookie itu karena koneksinya bukan https,
+3. formulir login tiba tanpa sesi → ditolak **403 "Sesi kedaluwarsa atau token
+   keamanan tidak cocok"** padahal sandi benar.
+
+Perbaikannya salah satu:
+
+```ini
+# akses lewat http (IP:8000)
+PUBLIC_BASE_URL=http://IP_VPS:8000
+SESSION_COOKIE_SECURE=false
+ALLOW_INSECURE_HTTP=true
+```
+
+atau pasang TLS (jalur B) dan biarkan `https://`.
+
+Gejala lain yang mirip: pesan ini juga muncul kalau Anda membuka dashboard
+lewat dua tab berbeda dengan sesi berbeda, atau setelah `.env`
+`SESSION_SECRET` diganti (semua sesi lama otomatis tidak sah).
+
+---
+
+## Update ke versi baru
+
+```bash
+cd /opt/autocrate
+docker compose exec web python -m app.core.cli db-init   # cadangan otomatis
+git fetch --tags && git checkout v1.1.1                  # versi tujuan
+docker compose up -d --build
+docker compose exec web python -m app.core.cli version
+```
+
+Bila memakai image rilis (bukan build lokal), ganti `build:` dengan
+`image: ghcr.io/iyudhistira484-maker/autocrate-upcloud:1.1.1`.
+
+Skema database dinaikkan otomatis saat start, dengan cadangan
+`pre-v<N>-<waktu>.db` di folder database.
+
+---
+
+## Kalau ada yang salah
+
+| Gejala | Ke mana |
+|---|---|
+| Login ditolak, token error, VPS gagal dibuat | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) |
+| Lupa sandi, database rusak, container restart terus | [`PEMULIHAN.md`](PEMULIHAN.md) |
+| Mau tahu bentuk data API UpCloud sungguhan | [`LIVE-TEST.md`](LIVE-TEST.md) |
+| Ingin alerting (Prometheus/Uptime Kuma) | `INSTALL-UBUNTU.md` bagian "Metrik dan alerting" |
+| Pemasangan lanjutan (systemd manual, nginx) | `INSTALL-UBUNTU.md`, `deploy/` |

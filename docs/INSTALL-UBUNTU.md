@@ -1,5 +1,10 @@
 # Instalasi di Ubuntu (22.04 / 24.04 LTS)
 
+> **Baru pertama kali memasang?** Mulai dari
+> [`DEPLOY-VPS.md`](DEPLOY-VPS.md) — panduan langkah-demi-langkah dari VPS
+> kosong, termasuk skrip penyiapan `.env` otomatis dan jebakan http vs https.
+> Dokumen ini untuk pemasangan yang lebih rinci (systemd, nginx, metrik).
+
 Dua jalur. **Docker** lebih singkat dan jadi pilihan default; **systemd**
 dipakai bila server tidak boleh menjalankan Docker.
 
