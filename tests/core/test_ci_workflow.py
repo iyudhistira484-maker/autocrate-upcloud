@@ -103,3 +103,51 @@ def test_action_tidak_berbasis_node_20(path: str) -> None:
                   "docker/setup-buildx-action@v3", "docker/build-push-action@v6",
                   "actions/upload-artifact@v4"):
         assert usang not in text, f"{path} masih memakai {usang} (Node 20)"
+
+
+# ---------------------------------------------------------------------------
+# Workflow rilis (tag v*)
+# ---------------------------------------------------------------------------
+RELEASE = ROOT / ".github" / "workflows" / "release.yml"
+
+
+@pytest.fixture(scope="module")
+def rilis() -> dict:
+    import yaml
+
+    return yaml.safe_load(RELEASE.read_text(encoding="utf-8"))
+
+
+def test_workflow_rilis_hanya_untuk_tag_v(rilis: dict) -> None:
+    triggers = rilis.get("on", rilis.get(True))
+    assert triggers["push"]["tags"] == ["v*"]
+
+
+def test_rilis_perlu_hak_tulis_paket_dan_release(rilis: dict) -> None:
+    assert rilis["permissions"] == {"contents": "write", "packages": "write"}
+
+
+def test_image_dibangun_setelah_verifikasi(rilis: dict) -> None:
+    assert rilis["jobs"]["image"]["needs"] == "verifikasi"
+    assert rilis["jobs"]["release"]["needs"] == ["verifikasi", "image"]
+
+
+def test_rilis_memeriksa_versi_sama_dengan_tag(rilis: dict) -> None:
+    langkah = rilis["jobs"]["verifikasi"]["steps"]
+    skrip = "\n".join(str(item.get("run", "")) for item in langkah)
+    assert "pyproject.toml" in skrip
+    assert "cli version" in skrip
+
+
+def test_image_rilis_multi_arch(rilis: dict) -> None:
+    langkah = rilis["jobs"]["image"]["steps"]
+    build = next(item for item in langkah if "build-push" in str(item.get("uses", "")))
+    assert "linux/amd64" in build["with"]["platforms"]
+    assert "linux/arm64" in build["with"]["platforms"]
+    assert build["with"]["push"] is True
+
+
+def test_release_memakai_catatan_dari_changelog(rilis: dict) -> None:
+    langkah = rilis["jobs"]["release"]["steps"]
+    skrip = "\n".join(str(item.get("run", "")) for item in langkah)
+    assert "CHANGELOG.md" in skrip

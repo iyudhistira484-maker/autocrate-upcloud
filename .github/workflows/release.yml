@@ -1,0 +1,137 @@
+# ---------------------------------------------------------------------------
+# Rilis autocrate-upcloud.
+#
+# Dipicu oleh tag `v*` (mis. v1.0.0). Tiga hal yang dikerjakan:
+#   1. bukti ulang di lingkungan bersih (tes + ruff) sebelum apa pun dirilis,
+#   2. image multi-arch dipublikasikan ke GHCR dengan tag versi + `latest`,
+#   3. GitHub Release dibuat dari bagian CHANGELOG yang cocok dengan tag.
+#
+# Tidak butuh rahasia tambahan: `GITHUB_TOKEN` sudah cukup untuk GHCR di repo
+# milik sendiri. Tag yang lebih baru otomatis menimpa `latest`.
+# ---------------------------------------------------------------------------
+name: Rilis
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # membuat GitHub Release
+  packages: write   # mendorong image ke GHCR
+
+concurrency:
+  group: rilis-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  verifikasi:
+    name: verifikasi sebelum rilis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Pasang dependensi
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Ruff
+        run: ruff check app tests scripts
+
+      - name: Tes
+        run: python -m pytest tests -q
+
+      - name: Versi cocok dengan tag
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app=$(python -m app.core.cli version)
+          py=$(python -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
+          echo "tag=$tag pyproject=$py aplikasi=$app"
+          test "$tag" = "$py" || { echo "::error::tag $tag != pyproject $py"; exit 1; }
+          test "$tag" = "$app" || { echo "::error::tag $tag != app $app"; exit 1; }
+
+  image:
+    name: image GHCR
+    needs: verifikasi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Masuk ke GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadata tag
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=autocrate-upcloud
+            org.opencontainers.image.description=Dashboard web dan bot Telegram untuk UpCloud
+
+      - name: Build & dorong
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Catat image
+        run: |
+          echo "### Image rilis" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: GitHub Release
+    needs: [verifikasi, image]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Ambil catatan dari CHANGELOG
+        run: |
+          python - "$GITHUB_REF_NAME" <<'PY' > catatan.md
+          import re, sys, pathlib
+          tag = sys.argv[1].lstrip("v")
+          teks = pathlib.Path("CHANGELOG.md").read_text()
+          pola = re.compile(rf"^## \[{re.escape(tag)}\].*?$(.*?)(?=^## \[|\Z)", re.M | re.S)
+          m = pola.search(teks)
+          print(m.group(1).strip() if m else f"Rilis {tag}.")
+          PY
+          cat catatan.md
+
+      - name: Buat release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: autocrate-upcloud ${{ github.ref_name }}
+          body_path: catatan.md
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') }}
+          generate_release_notes: false

@@ -25,6 +25,7 @@ from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app import __version__ as app_version
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.base import create_session_factory, engine_from_settings, init_db
@@ -43,7 +44,9 @@ from app.web.templating import build_templates
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "7"
+# Versi dibaca dari `app/__init__.py` (berasal dari pyproject.toml), supaya
+# `/healthz`, CLI, dan tag rilis tidak pernah berbeda angka.
+APP_VERSION = app_version()
 STATIC_DIR = Path(__file__).parent / "static"
 
 

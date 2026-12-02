@@ -1,0 +1,108 @@
+# Changelog
+
+Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
+[Semantic Versioning](https://semver.org/lang/id/).
+
+## [1.0.0] — 2026-12-02
+
+Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
+Telegram, dengan dukungan **multi-akun UpCloud**.
+
+### Ditambahkan
+
+- **Dashboard web**: daftar VPS (cari, filter status, sortir, paginasi), wizard
+  buat VPS satu halaman (zone → plan → OS → storage → hostname → SSH/password),
+  progres pembuatan per tahap, detail server (start/stop/restart, hapus dengan
+  konfirmasi hostname), CRUD preset, log aktivitas, pengaturan.
+- **Kapasitas, bukan saldo**: halaman buat VPS menampilkan "maksimal N VPS lagi"
+  per spesifikasi dari sisa kuota core/memori/storage dan `MAX_SERVERS`.
+  **Nominal kredit tidak pernah ditampilkan**; bila saldo di bawah
+  `MIN_CREDITS_REQUIRED`, yang muncul hanya alasannya.
+- **Bot Telegram**: `/start`, `/create`, `/list`, `/balance`, `/presets`,
+  `/akun`, `/help`; konfirmasi hapus dua langkah (ketik hostname); password awal
+  ditampilkan sekali.
+- **Multi-akun** (Tahap 1–6 rencana, lihat `docs/MULTI-ACCOUNT-PLAN.md`):
+  - Tabel `upcloud_accounts`; token akun dienkripsi Fernet dengan
+    `ACCOUNTS_ENCRYPTION_KEY` terpisah dari `SESSION_SECRET`.
+  - Rute per akun `/a/{slug}/…`; URL lama dialihkan 307 ke akun bawaan.
+  - Slug akun hanya dari URL (bukan cookie/sesi), sehingga dua tab untuk dua
+    akun tidak saling menimpa.
+  - Halaman `/accounts`: tambah, ubah, uji token, jadikan bawaan,
+    aktif/nonaktif, hapus. Token hanya masuk, tidak pernah dikirim balik.
+  - Batas per akun (`MAX_SERVERS`, `MIN_CREDITS_REQUIRED`, `MAX_MONTHLY_COST`)
+    dengan nilai global sebagai batas atas; `DRY_RUN=true` global selalu menang.
+  - Bot: `/akun` + pilihan akun per chat (`bot_sessions.account_id`); log,
+    atribusi pembuat, idempotensi, dan preset mengikuti akun aktif.
+  - Log lintas akun: `?akun=semua` dengan penanda akun di setiap baris.
+- **CLI**: `hash-password`, `gen-secret`, `version`, `check-config`, `db-init`,
+  `account-add` (termasuk `--from-env`, `--min-credits`, `--max-monthly-cost`),
+  `account-list`, `account-check`, `account-remove`. Token hanya dari stdin/TTY,
+  tidak pernah lewat argumen.
+- **Migrasi otomatis**: skema v1 → v2 idempoten dengan backup otomatis
+  `pre-v1-<waktu>.db`. Jalan juga pada database kosong (v0 → v2).
+- **Operasional**: `/healthz`, `/readyz`, Dockerfile multi-stage non-root,
+  `docker-compose.yml` (profil `bot`), unit systemd, healthcheck container.
+- **Dokumentasi**: `docs/MULTI-ACCOUNT-PLAN.md`, `docs/UPGRADE-MULTI-AKUN.md`
+  (panduan upgrade dengan checklist 17 butir), `docs/LAPORAN-UJI-TAHAP-1-2.md`,
+  `docs/INSTALL-UBUNTU.md`, `docs/TROUBLESHOOTING.md`, `docs/UPCLOUD-API.md`.
+
+### Diperbaiki — 24 bug yang ditemukan lewat audit dan uji menyeluruh
+
+Kritis:
+
+- **Proteksi klik-ganda mati total.** `idempotency_keys` ber-primary key
+  gabungan `(account_id, key)` tetapi repository memakai `session.get(Model, key)`
+  → `InvalidRequestError` ditelan `except`, kunci tidak pernah diklaim.
+- **Job bisa dibuka dari akun lain.** `WebFlowStore.owned_by()` hanya memeriksa
+  aktor, bukan akun; `GET /a/produksi/servers/jobs/{key milik lab}` mengembalikan
+  200 beserta hostname VPS akun lab.
+- **Halaman Pengaturan menampilkan nominal saldo** ("Saldo kredit USD 42,50"),
+  bertentangan dengan keputusan produk. Diganti status kemampuan tanpa angka.
+
+Isolasi antar akun:
+
+- Redirect keluar prefiks akun; logout berprefiks 404; `?preset=` lintas akun;
+  log lintas akun; `account_id` tidak tertulis saat log; slug dibaca dari sesi;
+  preferensi form lintas akun; atribusi pembuat lintas akun (`get_created_server`
+  tanpa `account_id`); kunci idempotensi lintas akun mengalihkan POST ke job
+  akun lain.
+- **Form preset menyimpan ke akun bawaan** karena `action` ditulis harfiah
+  `/presets` (tanpa `url_for`).
+
+Data dan tampilan:
+
+- **Satuan kuota storage salah**: `resource_limits.storage_total` dari API
+  satuannya **MiB**, dibaca sebagai GB (50 GiB tampil "51200 GB") sehingga batas
+  storage praktis tidak pernah membatasi.
+- `POST /presets/new` diserap rute `/presets/{preset_id}` → 422 JSON di aplikasi
+  HTML; ditambahkan rute jaring pengaman.
+- Checkbox `Form("on")` membuat akun tidak bisa dinonaktifkan.
+- `asyncio.Lock` tidak sah lintas thread → `threading.Lock`.
+- Registry membuat client HTTP sungguhan di tes; `require_account` async dipanggil
+  tanpa `await`; `/accounts` ikut teralihkan; `/a/{slug}` asing jatuh ke akun
+  bawaan; middleware akun berjalan di luar `SessionMiddleware`.
+
+Konfigurasi dan startup:
+
+- `ACCOUNTS_ENCRYPTION_KEY` kosong, kurang dari 32 karakter, atau **sama dengan
+  `SESSION_SECRET`** tidak dilaporkan saat startup; kini ketiganya ditolak dengan
+  pesan jelas.
+- `ActivityMiddleware` **tidak pernah didaftarkan** sehingga log `bot_error` tidak
+  pernah tertulis; kini terpasang dan menyertakan `account_id`.
+- Mode tunggal menampilkan menu Akun yang tidak berpengaruh.
+
+### Keputusan produk yang dikunci di rilis ini
+
+- Saldo tidak ditampilkan sebagai nominal; yang tampil hanya kemampuan.
+- Kuota core/memori hanya dihitung dari VPS **berjalan** (`started`,
+  `maintenance`); VPS `stopped`/`error` tidak memakai kuota tetapi tetap memakai
+  slot `MAX_SERVERS`.
+
+### Batasan yang diketahui
+
+- Uji ke API UpCloud **sungguhan** belum dijalankan; semua tes memakai API palsu.
+  Prosedur aman (hanya `GET`) ada di `docs/LIVE-TEST.md`.
+- Cloudflare/anti-bot pada UpCloud belum diuji dari jaringan nyata.
+- Pilihan `?akun=semua` di halaman Log sengaja tidak diingat antar kunjungan.
+
+[1.0.0]: https://github.com/iyudhistira484-maker/autocrate-upcloud/releases/tag/v1.0.0

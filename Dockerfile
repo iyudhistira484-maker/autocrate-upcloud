@@ -20,6 +20,13 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 
 FROM python:3.12-slim AS runtime
 
+# Versi image; diisi workflow rilis dari tag. Dipakai `/healthz` bila paket
+# tidak terpasang sebagai distribusi (kasus normal di dalam image).
+ARG APP_VERSION=1.0.0
+ENV APP_VERSION=${APP_VERSION}
+LABEL org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.title="autocrate-upcloud"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
@@ -41,6 +48,8 @@ COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 # README & docs tidak masuk image (lihat .dockerignore); hanya kode aplikasi.
 COPY --chown=app:app app ./app
+# pyproject.toml dibawa karena versi aplikasi(/healthz) dibaca dari sana.
+COPY --chown=app:app pyproject.toml ./
 COPY --chown=app:app scripts/__init__.py scripts/smoke_web.py ./scripts/
 
 # Volume data: SQLite + WAL. Dibuat di sini supaya bisa di-chown sebelum mount.
