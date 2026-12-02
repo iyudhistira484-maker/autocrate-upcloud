@@ -92,6 +92,16 @@ def add_log(
     )
     session.add(entry)
     session.commit()
+
+    # Metrik aksi: satu tempat untuk web dan bot, jadi tidak ada aksi yang
+    # terlewat dihitung. Kegagalan metrik tidak boleh membatalkan log.
+    try:
+        from app.core.metrics import global_metrics
+
+        global_metrics().catat_aksi(action, "sukses" if status == "ok" else "gagal")
+    except Exception:  # pragma: no cover - metrik tidak pernah boleh memblokir
+        pass
+
     return entry
 
 

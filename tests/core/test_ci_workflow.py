@@ -151,3 +151,33 @@ def test_release_memakai_catatan_dari_changelog(rilis: dict) -> None:
     langkah = rilis["jobs"]["release"]["steps"]
     skrip = "\n".join(str(item.get("run", "")) for item in langkah)
     assert "CHANGELOG.md" in skrip
+
+
+# ---------------------------------------------------------------------------
+# Dependabot
+# ---------------------------------------------------------------------------
+DEPENDABOT = ROOT / ".github" / "dependabot.yml"
+
+
+@pytest.fixture(scope="module")
+def dependabot() -> dict:
+    import yaml
+
+    return yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
+
+
+def test_dependabot_memantau_pip_actions_dan_docker(dependabot: dict) -> None:
+    ekosistem = {item["package-ecosystem"] for item in dependabot["updates"]}
+    assert ekosistem == {"pip", "github-actions", "docker"}
+
+
+def test_dependabot_mingguan_untuk_pip(dependabot: dict) -> None:
+    pip = next(item for item in dependabot["updates"] if item["package-ecosystem"] == "pip")
+    assert pip["schedule"]["interval"] == "weekly"
+    assert pip["open-pull-requests-limit"] <= 5
+
+
+def test_dependabot_mengelompokkan_patch_minor(dependabot: dict) -> None:
+    pip = next(item for item in dependabot["updates"] if item["package-ecosystem"] == "pip")
+    grup = pip["groups"]["patch-dan-minor"]
+    assert set(grup["update-types"]) == {"patch", "minor"}

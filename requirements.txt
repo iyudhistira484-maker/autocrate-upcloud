@@ -17,3 +17,4 @@ itsdangerous==2.2.0
 python-dotenv==1.2.4
 # Enkripsi token akun multi-akun (Fernet/AES).
 cryptography==44.0.0
+prometheus-client==0.21.1

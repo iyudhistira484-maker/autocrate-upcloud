@@ -27,6 +27,13 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
+    # --- Metrik Prometheus --------------------------------------------------
+    # `/metrics` hanya didaftarkan bila diaktifkan DAN token terisi. Token wajib
+    # karena metrik membocorkan pola pemakaian; jangan biarkan terbuka.
+    metrics_enabled: bool = True
+    metrics_path: str = "/metrics"
+    metrics_token: SecretStr = SecretStr("")
+
     # --- Aplikasi -----------------------------------------------------------
     app_name: str = "autocrate-upcloud"
     app_env: str = "production"

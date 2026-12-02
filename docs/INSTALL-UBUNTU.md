@@ -102,7 +102,7 @@ docker compose logs -f web
 Dashboard: `http://127.0.0.1:8000` (hanya localhost). Verifikasi:
 
 ```bash
-curl -fsS http://127.0.0.1:8000/healthz   # {"status":"ok","version":"7","dry_run":true}
+curl -fsS http://127.0.0.1:8000/healthz   # {"status":"ok","version":"1.0.0","dry_run":true}
 curl -fsS http://127.0.0.1:8000/readyz    # 200 {"status":"ready","database":"ok",...}
 curl -sI http://127.0.0.1:8000/login | grep -i content-security-policy
 ```
@@ -299,3 +299,56 @@ docker compose exec web python -c "import sqlite3;src=sqlite3.connect('/data/aut
 # systemd
 sudo -u autocrate sqlite3 /var/lib/autocrate/autocrate.db ".backup '/var/lib/autocrate/backup.db'"
 ```
+
+## Metrik dan alerting (opsional)
+
+`/healthz` hanya menjawab "proses hidup". Untuk tahu **apa yang terjadi**
+sebelum pengguna mengeluh, aktifkan metrik Prometheus.
+
+```bash
+# 1. buat token
+python -m app.core.cli gen-secret
+# 2. isi .env
+#    METRICS_TOKEN=<tempel hasil di atas>
+# 3. restart
+docker compose up -d web
+# 4. uji
+curl -s -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8000/metrics | head
+```
+
+Tanpa `METRICS_TOKEN`, rute `/metrics` **tidak ada** (404) — sengaja, karena
+metrik operasional membocorkan pola pemakaian.
+
+Metrik yang tersedia:
+
+| Metrik | Kegunaan |
+|---|---|
+| `autocrate_build_info` | versi + mode (dry-run, multi-akun) yang sedang jalan |
+| `autocrate_http_requests_total` | request per metode/path berpola/status |
+| `autocrate_http_request_duration_seconds` | sebaran latensi request |
+| `autocrate_actions_total` | aksi (buat/start/stop/hapus) per hasil |
+| `autocrate_action_duration_seconds` | lama aksi yang memanggil UpCloud |
+| `autocrate_servers_managed` | jumlah VPS tercatat per akun |
+
+Label **tidak** memuat hostname server, nama akun, IP, maupun nominal uang.
+
+Contoh aturan alerting:
+
+```yaml
+# prometheus/alert.yml
+groups:
+  - name: autocrate
+    rules:
+      - alert: AutocrateMati
+        expr: up{job="autocrate"} == 0
+        for: 5m
+      - alert: AutocrateBanyakError
+        expr: sum(rate(autocrate_http_requests_total{status=~"5.."}[5m])) > 0.2
+        for: 10m
+      - alert: AutocrateAksiGagal
+        expr: increase(autocrate_actions_total{outcome="gagal"}[15m]) > 3
+```
+
+Tidak punya Prometheus? Cukup pantau `/readyz` dengan Uptime Kuma atau
+cron + notifikasi Telegram — itu sudah menangkap kasus paling umum
+(container mati, database tidak bisa ditulis).

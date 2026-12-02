@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# Pembaruan dependensi otomatis.
+#
+# Dependensi di repo ini dipin ketat (==) supaya build dapat diulang, tetapi
+# pin tanpa pembaruan berarti celah keamanan menumpuk tanpa ada yang memberi
+# tahu. Dependabot membuka PR mingguan; CI di PR itu sudah menjalankan 535 tes
+# sehingga pembaruan yang merusak langsung terlihat.
+#
+# Patch dan minor digabung dalam satu PR agar tidak banjir; major dipisah
+# karena biasanya butuh penyesuaian kode.
+# ---------------------------------------------------------------------------
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Jakarta
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    groups:
+      patch-dan-minor:
+        applies-to: version-updates
+        update-types: ["patch", "minor"]
+    labels:
+      - dependensi
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"
+    labels:
+      - dependensi
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "docker"
+    labels:
+      - dependensi

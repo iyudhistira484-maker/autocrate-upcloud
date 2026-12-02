@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -29,6 +30,7 @@ from app import __version__ as app_version
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.base import create_session_factory, engine_from_settings, init_db
+from app.db.models import CreatedServer, UpCloudAccount
 from app.db.session import Database
 from app.upcloud.client import UpCloudClient
 from app.upcloud.service import UpCloudService
@@ -38,7 +40,9 @@ from app.web.deps import LoginRequired, current_user, security_headers
 from app.web.routes import (
     accounts as accounts_routes,
 )
+from app.core import metrics as metrics_mod
 from app.web.routes import auth, logs, presets, servers, settings as settings_routes, telegram
+from app.web.routes import metrics as metrics_routes
 from app.web.security import LoginRateLimiter
 from app.web.templating import build_templates
 
@@ -317,6 +321,54 @@ def build_web_app(
 
         return RedirectResponse(f"/login?next={quote(exc.next_path)}", status_code=303)
 
+    # --- Metrik Prometheus -------------------------------------------------
+    # Hanya didaftarkan bila METRICS_ENABLED=true DAN METRICS_TOKEN terisi.
+    app.state.metrics = metrics_mod.global_metrics()
+    app.state.metrics.set_info(
+        version=APP_VERSION,
+        dry_run=bool(settings.dry_run),
+        multi_account=bool(settings.multi_account_enabled),
+    )
+    def isi_metrik_db() -> None:
+        """Isi gauge jumlah VPS per akun. Dipanggil hanya saat scrape, bukan
+        tiap request, supaya tidak ada query tambahan di jalur panas."""
+        db = app.state.db
+        if db is None:
+            return
+        from sqlalchemy import func, select
+
+        with db.begin() as session:
+            baris = session.execute(
+                select(CreatedServer.account_id, UpCloudAccount.slug, func.count())
+                .join(UpCloudAccount, UpCloudAccount.id == CreatedServer.account_id)
+                .where(CreatedServer.destroyed_at.is_(None))
+                .group_by(CreatedServer.account_id, UpCloudAccount.slug)
+            ).all()
+        app.state.metrics.set_server_dikelola({slug: int(jumlah) for _, slug, jumlah in baris})
+
+    app.state.metrics_filler = isi_metrik_db
+    metrik_terdaftar = metrics_routes.daftarkan(app, settings)
+    if not metrik_terdaftar:
+        logger.info("metrik: /metrics tidak didaftarkan (METRICS_TOKEN kosong atau METRICS_ENABLED=false)")
+    else:
+        logger.info("metrik: /metrics aktif di %s (butuh token)", settings.metrics_path)
+
+    @app.middleware("http")
+    async def ukur_request(request: Request, call_next):  # noqa: ANN001
+        mulai = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            # Path gagal pun dicatat sebagai 500 supaya lonjakan error terlihat.
+            app.state.metrics.catat_request(
+                request.method, request.url.path, 500, time.perf_counter() - mulai
+            )
+            raise
+        app.state.metrics.catat_request(
+            request.method, request.url.path, response.status_code, time.perf_counter() - mulai
+        )
+        return response
+
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> HTMLResponse | JSONResponse:
         status_code = getattr(exc, "http_status", 400) or 400
@@ -390,6 +442,10 @@ def build_web_app(
     def is_public_path(path: str) -> bool:
         """Path yang tidak boleh dialihkan ke prefiks akun."""
         if path in {"/healthz", "/readyz", "/login", "/logout"}:
+            return True
+        # `/metrics` di-scrape Prometheus tanpa sesi akun; rute ini punya
+        # pengaman token sendiri, jadi tidak boleh dialihkan ke prefiks akun.
+        if path == (settings.metrics_path or "/metrics"):
             return True
         if path.startswith("/static/"):
             return True

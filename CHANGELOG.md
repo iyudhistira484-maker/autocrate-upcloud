@@ -98,6 +98,28 @@ Konfigurasi dan startup:
   `maintenance`); VPS `stopped`/`error` tidak memakai kuota tetapi tetap memakai
   slot `MAX_SERVERS`.
 
+### Ditambahkan setelah 1.0.0 (belum dirilis)
+
+- **`/metrics` Prometheus** (`app/core/metrics.py`): jumlah request per path
+  berpola + status, histogram latensi, aksi domain per hasil, durasi aksi
+  UpCloud, jumlah VPS per akun, dan `build_info` (versi/mode). Endpoint hanya
+  didaftarkan bila `METRICS_ENABLED=true` **dan** `METRICS_TOKEN` terisi;
+  tanpa token hasilnya 404. Pengaman: `Authorization: Bearer <token>` atau
+  `?token=`. Label tidak memuat hostname, IP, nama akun, atau nominal uang.
+- **Dependabot** (`.github/dependabot.yml`): pip mingguan (patch+minor
+  digabung), GitHub Actions dan image Docker bulanan.
+- `scripts/mock_upcloud_api.py`: API UpCloud palsu untuk pratinjau UI lokal.
+- Perintah CLI `version`.
+- LICENSE MIT, `pyproject.toml` sebagai sumber versi, workflow rilis
+  (`release.yml`): tag `v*` → verifikasi → image GHCR multi-arch → GitHub Release.
+
+### Diperbaiki setelah 1.0.0
+
+- `/metrics` dialihkan 307 ke prefiks akun oleh middleware multi-akun sebelum
+  rute sempat berjalan; kini terdaftar sebagai path publik.
+- `/healthz` melaporkan `"version": "7"` (nomor tahap pengembangan) alih-alih
+  versi rilis.
+
 ### Batasan yang diketahui
 
 - Uji ke API UpCloud **sungguhan** belum dijalankan; semua tes memakai API palsu.
