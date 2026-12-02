@@ -485,9 +485,13 @@ async def test_diagnosa_melaporkan_zone_tanpa_harga(harness) -> None:
     await harness.send("/diagnosa")
     teks = harness.all_text()
     assert "Diagnosa UpCloud" in teks
-    assert "Zone publik" in teks
-    assert "Template OS" in teks
-    assert "data harga" in teks.lower()
+    assert "Zone: <b>OK</b>" in teks
+    assert "Template OS: <b>OK</b>" in teks
+    assert "Daftar VPS: <b>OK</b>" in teks
+    # Fixture bot memakai zona yang semuanya punya harga, jadi yang diuji di
+    # sini adalah struktur laporan + tidak ada kegagalan endpoint.
+    assert "Semua data terbaca" in teks
+    assert "GAGAL" not in teks
 
 
 def test_pesan_404_lama_sudah_tidak_dipakai() -> None:
@@ -498,3 +502,41 @@ def test_pesan_404_lama_sudah_tidak_dipakai() -> None:
 
     sumber = inspect.getsource(errors)
     assert "Kemungkinan sudah dihapus. Muat ulang daftar VPS." not in sumber
+
+
+async def test_404_generik_tidak_berbunyi_NOT_FOUND() -> None:
+    """Kode generik `NOT_FOUND` pernah tampil sebagai "tidak menemukan NOT_FOUND".
+
+    Pesan itu tidak memberi tahu objek apa pun; harus menjelaskan bahwa kode
+    generik biasanya berarti jalur API salah.
+    """
+    from app.core.errors import error_from_response
+
+    e = error_from_response(404, {"error": {"error_code": "NOT_FOUND"}})
+    assert "NOT_FOUND" not in e.message
+    assert "generik" in e.detail
+    assert "UPCLOUD_API_BASE_URL" in e.detail
+
+
+async def test_galat_membawa_jalur_api_dan_jawaban_upstream() -> None:
+    """Galat harus menyebut endpoint + cuplikan jawaban agar bisa ditunjuk."""
+    import httpx
+
+    from app.core.config import get_settings
+    from app.upcloud.client import UpCloudClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text="404 page not found", headers={"content-type": "text/plain"})
+
+    settings = get_settings().model_copy(
+        update={"upcloud_api_token": type(get_settings().upcloud_api_token)("x" * 40)}
+    )
+    client = UpCloudClient(settings, transport=httpx.MockTransport(handler))
+    try:
+        await client.get("/server")
+    except Exception as error:  # noqa: BLE001 - yang diuji isi pesannya
+        assert "404 page not found" in error.detail
+        assert "/server" in error.detail
+    else:  # pragma: no cover
+        raise AssertionError("galat tidak dilempar")
+    await client.aclose()

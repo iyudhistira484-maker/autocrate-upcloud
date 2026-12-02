@@ -492,3 +492,4 @@ def server_sudah_jadi(server: ServerDetail, spec) -> str:
         "Jangan buat ulang dari wizard — buka /list untuk mengelolanya.",
     ]
     return "\n".join(lines)
+

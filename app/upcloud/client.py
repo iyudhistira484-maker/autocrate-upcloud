@@ -221,20 +221,28 @@ class UpCloudClient:
             # Percobaan terakhir pada kode yang bisa diulang.
             payload = _safe_json(response)
             error = error_from_response(response.status_code, payload)
-            logger.error("%s %s gagal: HTTP %s %s", method, path, response.status_code, error.error_code)
-            raise error
+            logger.error(
+                "%s %s gagal: HTTP %s %s body=%r",
+                method,
+                path,
+                response.status_code,
+                error.error_code,
+                _cuplikan(response),
+            )
+            raise error.dengan_konteks(path, _cuplikan(response))
 
         if response.status_code >= 400:
             payload = _safe_json(response)
             error = error_from_response(response.status_code, payload)
             logger.warning(
-                "%s %s gagal: HTTP %s %s",
+                "%s %s gagal: HTTP %s %s body=%r",
                 method,
                 path,
                 response.status_code,
                 error.error_code or "-",
+                _cuplikan(response),
             )
-            raise error
+            raise error.dengan_konteks(path, _cuplikan(response))
 
         if response.status_code == 204 or not response.content:
             return {}
@@ -251,6 +259,24 @@ class UpCloudClient:
                 detail="Bentuk respons UpCloud tidak sesuai. Coba lagi beberapa saat.",
             )
         return payload
+
+
+def _cuplikan(response: httpx.Response) -> str | None:
+    """Potongan body galat untuk pesan/log.
+
+    Sengaja dipotong pendek dan tanpa header: cukup untuk membedakan 404 dari
+    gateway (HTML/kosong) dengan 404 dari API (JSON berisi `error_code`).
+    """
+    try:
+        teks = response.text or ""
+    except Exception:  # pragma: no cover - body tidak terbaca
+        return None
+    teks = " ".join(teks.split())
+    if not teks:
+        return f"(body kosong, content-type {response.headers.get('content-type', '-')})"
+    if "token" in teks.lower():
+        return "(disembunyikan)"
+    return teks[:160]
 
 
 def _safe_json(response: httpx.Response) -> Any:
