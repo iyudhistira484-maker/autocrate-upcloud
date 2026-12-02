@@ -361,13 +361,26 @@ pemilihan plan tidak menjadi sumber kesalahan baru.
 
 ## [1.4.0] — 2026-12-02
 
+Pembuatan VPS kini sampai ke UpCloud, tetapi zona yang dipilih ditolak:
+`403 ZONE_FORBIDDEN_IN_TRIAL` ("The zone sg-sin1 is not available during
+trial"). Bot menampilkannya sebagai **"Token API tidak punya izin"** — keliru,
+karena tokennya benar.
+
 ### Ditambahkan
 
-- 
+- **`/diagnosa` menampilkan mode trial** dan daftar zone yang bisa dipakai,
+  plus berapa zone disembunyikan karena trial.
 
 ### Diperbaiki
 
-- 
+- **403 zona-trial punya pesan sendiri.** Menyebut zone-nya (diambil dari
+  `error_message` UpCloud), menjelaskan batas akun trial, dan menegaskan bahwa
+  ini bukan masalah token. 403 lain tetap memakai pesan token.
+- **Zone yang tidak boleh untuk trial tidak lagi ditawarkan.** `Zone` menyimpan
+  `trial_allowed` (field `TrialAllowed` pada SDK resmi UpCloud);
+  `service.zona_boleh_dipakai()` menyaring zona sesuai status akun, dipakai
+  wizard bot dan formulir dashboard. Bila API tidak mengirim `trial_allowed`,
+  zona tetap ditawarkan — bot tidak menebak.
 
 ## [1.0.0] — 2026-12-02
 
