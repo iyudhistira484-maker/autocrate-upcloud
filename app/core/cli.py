@@ -331,9 +331,14 @@ def cmd_account_remove(args: argparse.Namespace) -> int:
         engine.dispose()
         return 2
     try:
-        store.delete(account.id)
+        store.delete(account.id, force=bool(getattr(args, "force", False)))
     except AccountError as error:
-        print(f"Gagal: {error}", file=sys.stderr)
+        print(f"Gagal: {error.message}", file=sys.stderr)
+        if error.code == "account_has_servers":
+            print(
+                "Bila VPS itu sudah Anda hapus manual di hub UpCloud, ulangi dengan --force.",
+                file=sys.stderr,
+            )
         return 2
     finally:
         engine.dispose()
@@ -404,6 +409,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     remove_parser = sub.add_parser("account-remove", help="hapus akun (bukan akun terakhir)")
     remove_parser.add_argument("slug", help="slug atau id akun")
+    remove_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="hapus walau masih ada VPS tercatat (hanya bila VPS sudah dihapus manual)",
+    )
     remove_parser.set_defaults(func=cmd_account_remove)
     return parser
 

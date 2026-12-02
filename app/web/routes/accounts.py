@@ -307,8 +307,11 @@ async def account_check(request: Request, account_id: int) -> Response:
 async def account_delete(request: Request, account_id: int) -> Response:
     await _bootstrap(request)
     registry = _registry(request)
+    # `?paksa=1` dari formulir "hapus walau ada VPS" (setelah pengguna
+    # mengonfirmasi bahwa VPS-nya sudah dihapus manual di hub UpCloud).
+    paksa = request.query_params.get("paksa") in {"1", "true", "ya"}
     try:
-        await asyncio.to_thread(registry.store.delete, account_id)
+        await asyncio.to_thread(registry.store.delete, account_id, force=paksa)
     except AccountError as error:
         add_flash(request, error.message, level="danger")
         return RedirectResponse("/accounts", status_code=303)

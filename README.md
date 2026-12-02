@@ -7,7 +7,7 @@ Membuat dan mengelola Cloud Server UpCloud dari **bot Telegram** dan
 > bot Telegram, dashboard web, **multi-akun UpCloud** (Tahap 1–6), Docker
 > Compose, panduan instalasi Ubuntu, panduan upgrade, troubleshooting, serta CI
 > GitHub Actions (tes, build image + probe container, validasi berkas deploy) dan
-> workflow rilis (image GHCR + GitHub Release). **555 test** tanpa jaringan,
+> workflow rilis (image GHCR + GitHub Release). **563 test** tanpa jaringan,
 > `ruff` bersih, lisensi MIT.
 >
 > Batasan: belum diuji terhadap akun UpCloud **nyata** (semua tes memakai API
@@ -48,6 +48,7 @@ Upgrade instalasi lama (satu akun → multi-akun):
 | [`docs/STAGE-5.md`](docs/STAGE-5.md) | hasil Tahap 5: rute dashboard, keputusan, keamanan, verifikasi, batasan |
 | [`docs/STAGE-6.md`](docs/STAGE-6.md) | hasil Tahap 6: Docker, systemd, webhook bot, CLI, verifikasi, batasan |
 | [`docs/STAGE-7.md`](docs/STAGE-7.md) | hasil Tahap 7: CI, `/readyz`, perbaikan IP di balik proxy, sinkronisasi dokumen |
+| [`docs/PEMULIHAN.md`](docs/PEMULIHAN.md) | runbook: lupa sandi, database rusak/restore, token gagal didekripsi, bot mati, backup harian |
 | [`docs/RILIS.md`](docs/RILIS.md) | cara merilis versi baru: bump, changelog, tag, verifikasi |
 | [`CHANGELOG.md`](CHANGELOG.md) | riwayat versi: fitur, 24 bug yang diperbaiki, keputusan produk, batasan |
 | [`docs/MULTI-ACCOUNT-PLAN.md`](docs/MULTI-ACCOUNT-PLAN.md) | rancangan multi-akun UpCloud: model data, enkripsi token, migrasi, risiko, urutan kerja |

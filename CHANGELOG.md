@@ -44,6 +44,25 @@ alerting. **Disarankan update dari 1.0.0.**
   versi rilis; kini berasal dari `pyproject.toml`.
 - `aiogram` 3.34.0 tidak dapat di-import di Python 3.11; dipin ke 3.29.1.
 
+### Ditambahkan (lanjutan)
+
+- **`docs/PEMULIHAN.md`**: runbook pemulihan — lupa sandi admin, database
+  rusak/terhapus (termasuk langkah restore yang sudah diuji), token akun gagal
+  didekripsi, container restart terus, bot tidak merespons, dan pasang backup
+  harian. Disertai tabel pesan galat → penyebab → perbaikan.
+- **4 tes pemulihan** (`tests/core/test_restore.py`): `sqlite3 .backup`
+  menghasilkan salinan utuh, token tetap bisa dibaca setelah restore, kunci
+  salah ditolak dengan pesan jelas, `db-init` idempoten pada hasil restore.
+
+### Perbaikan penting
+
+- **Hapus akun tidak memeriksa VPS di dalamnya.** Menghapus akun yang masih
+  punya VPS menelan tokennya, sehingga VPS **tetap hidup dan tetap ditagih** di
+  UpCloud tetapi tidak bisa dikelola dari dashboard (yatim). Kini penghapusan
+  ditolak dengan pesan jumlah VPS; jalur paksa (`--force` di CLI, ketik slug di
+  dialog web) untuk kasus VPS sudah dihapus manual. VPS yang sudah dihancurkan
+  (`destroyed_at` terisi) tidak dihitung.
+
 ### Catatan upgrade dari 1.0.0
 
 Tidak ada perubahan skema database dan tidak ada variabel wajib baru.
