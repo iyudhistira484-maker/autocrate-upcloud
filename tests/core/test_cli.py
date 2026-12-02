@@ -104,3 +104,80 @@ def test_parser_menolak_perintah_tidak_dikenal() -> None:
 def test_parser_tanpa_perintah_menampilkan_bantuan() -> None:
     with pytest.raises(SystemExit):
         cli.main([])
+
+
+# ---------------------------------------------------------------------------
+# check-config --env-file (dipakai instalasi systemd)
+# ---------------------------------------------------------------------------
+def _env_file(tmp_path: Path, isi: str) -> Path:
+    path = tmp_path / "autocrate.env"
+    path.write_text(isi)
+    return path
+
+
+def test_check_config_membaca_env_file(tmp_path, monkeypatch, capsys) -> None:
+    """Konfigurasi systemd ada di /etc/autocrate/autocrate.env, bukan .env."""
+    for key in (
+        "UPCLOUD_API_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "ALLOWED_TELEGRAM_IDS",
+        "ADMIN_PASSWORD_HASH",
+        "SESSION_SECRET",
+        "ALLOWED_HOSTS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    path = _env_file(
+        tmp_path,
+        "\n".join(
+            [
+                "# komentar harus diabaikan",
+                "UPCLOUD_API_TOKEN=ucat_verifikasi_1234567890",
+                "TELEGRAM_BOT_TOKEN=42:TOKENUJI",
+                "ALLOWED_TELEGRAM_IDS=111",
+                "ADMIN_PASSWORD_HASH='$argon2id$v=19$m=65536,t=3,p=4$abc$def'",
+                "SESSION_SECRET=0123456789abcdef0123456789abcdef",
+                "ALLOWED_HOSTS=panel.contoh.id,localhost",
+            ]
+        ),
+    )
+    code = cli.main(["check-config", "--env-file", str(path)])
+    out = capsys.readouterr().out
+    assert "panic" not in out
+    assert "argon2id" in out
+    assert "cukup panjang" in out
+    assert "panel.contoh.id" in out
+    assert code == 0
+
+
+def test_env_file_tidak_menimpa_variabel_lingkungan(tmp_path, monkeypatch, capsys) -> None:
+    """Nilai dari shell/systemd harus menang atas isi berkas."""
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("UPCLOUD_API_TOKEN", "ucat_dari_lingkungan_123456")
+    path = _env_file(tmp_path, "DRY_RUN=true\nUPCLOUD_API_TOKEN=ucat_dari_berkas_123456\n")
+    assert cli.main(["check-config", "--env-file", str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "DRY_RUN                false" in out  # nilai lingkungan menang
+
+
+def test_check_config_tidak_mencemari_lingkungan(tmp_path, monkeypatch) -> None:
+    """Regresi: konfigurasi tidak boleh bocor ke os.environ proses ini."""
+    import os
+
+    monkeypatch.delenv("UPCLOUD_MARKER_UJI", raising=False)
+    path = _env_file(tmp_path, "UPCLOUD_MARKER_UJI=ada\n")
+    cli.main(["check-config", "--env-file", str(path)])
+    assert "UPCLOUD_MARKER_UJI" not in os.environ
+
+
+def test_check_config_env_file_tidak_ada(tmp_path, capsys) -> None:
+    code = cli.main(["check-config", "--env-file", str(tmp_path / "hilang.env")])
+    assert code == 2
+    assert "tidak ditemukan" in capsys.readouterr().err
+
+
+def test_check_config_tanpa_env_file_tetap_jalan(capsys) -> None:
+    # Tidak ada .env di direktori kerja CI; harus tetap memberi ringkasan.
+    code = cli.main(["check-config"])
+    out = capsys.readouterr().out
+    assert "Ringkasan konfigurasi" in out
+    assert code in (0, 1)

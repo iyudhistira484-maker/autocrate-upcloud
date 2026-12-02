@@ -20,7 +20,7 @@
   </div>
   {{ alert_block("danger" if status_code >= 500 else "warning", title, message) }}
   <div class="row">
-    <a class="btn btn-primary" href="/">Kembali ke daftar VPS</a>
+    <a class="btn btn-primary" href="{{ (account_prefix or '') ~ '/' }}">Kembali ke daftar VPS</a>
     {% if status_code == 403 %}<a class="btn btn-secondary" href="/login">Masuk ulang</a>{% endif %}
   </div>
 </main>

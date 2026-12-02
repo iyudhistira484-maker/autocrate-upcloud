@@ -35,8 +35,56 @@ def get_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
-def get_service(request: Request) -> UpCloudService:
-    return request.app.state.service
+class AccountServiceMissing(Exception):
+    """Mode multi-akun tetapi akun pada request tidak bisa disiapkan."""
+
+
+async def _service_for_request(request: Request) -> UpCloudService:
+    """Service milik akun aktif (multi-akun) atau service global (mode lama).
+
+    Route memakai ini lewat dependency async `get_service`, sehingga pembuatan
+    client per akun terjadi sekali lalu dipakai ulang oleh `AccountRegistry`.
+    """
+    active = getattr(request.state, "account", None)
+    registry = getattr(request.app.state, "registry", None)
+    if active is None or not active.multi or registry is None or active.snapshot is None:
+        return request.app.state.service
+    # `for_id` membaca/mendekripsi token dari SQLite (sinkron); jalankan di
+    # thread agar tidak memblokir event loop, seperti pola DB lain di aplikasi.
+    import asyncio
+
+    runtime = await asyncio.to_thread(_runtime_for, registry, active.snapshot.id)
+    if runtime is None:
+        raise AccountServiceMissing(active.slug)
+    return runtime.service
+
+
+def _runtime_for(registry, account_id: int):
+    """Wrapper sinkron: dipanggil di thread oleh `get_service`."""
+    import asyncio as _asyncio
+
+    return _asyncio.run(registry.for_id(account_id))
+
+
+async def get_service(request: Request) -> UpCloudService:
+    """Dependency async: jangan pakai `Depends(get_service)` di signature sinkron."""
+    return await _service_for_request(request)
+
+
+def get_eager_service(request: Request) -> UpCloudService:  # pragma: no cover - sinkron
+    """Untuk kode yang butuh service tanpa `await` (mis. template filter)."""
+    active = getattr(request.state, "account", None)
+    registry = getattr(request.app.state, "registry", None)
+    if active is None or not active.multi or registry is None or active.snapshot is None:
+        return request.app.state.service
+    runtime = registry.peek(active.snapshot.id)
+    if runtime is None:
+        raise AccountServiceMissing(active.slug)
+    return runtime.service
+
+
+def get_active_account(request: Request):
+    return getattr(request.state, "account", None)
 
 
 def get_db(request: Request) -> Database:
@@ -222,14 +270,46 @@ class PageContext(dict):
         super().__init__(**values)
 
 
-def page_context(request: Request, *, active_nav: str) -> PageContext:
+def page_context(
+    request: Request, *, active_nav: str, extra: dict[str, Any] | None = None
+) -> PageContext:
+    """Konteks dasar semua halaman, termasuk akun aktif dan tautan berprefiks."""
+    from app.web.accounts import account_url, switch_account_url
+
+    active = getattr(request.state, "account", None)
+    registry = getattr(request.app.state, "registry", None)
+    accounts: list[Any] = []
+    if registry is not None and active is not None and active.multi:
+        try:
+            accounts = [
+                {
+                    "slug": item.slug,
+                    "label": item.label,
+                    "is_active": item.slug == active.slug,
+                    "url": switch_account_url(request, active, item.slug),
+                }
+                for item in registry.store.list_snapshots(only_active=True)
+            ]
+        except Exception:  # pragma: no cover - DB belum siap
+            accounts = []
     return PageContext(
         settings=get_settings(request),
         active_nav=active_nav,
         csrf_token=ensure_csrf_token(request),
         flashes=pop_flashes(request),
         admin_user=current_user(request),
-        dry_run=request.app.state.service.is_dry_run(),
+        dry_run=active.dry_run if active is not None else request.app.state.service.is_dry_run(),
+        account=active,
+        accounts=accounts,
+        account_prefix=f"/a/{active.slug}" if active is not None and active.multi else "",
+        url_for=lambda path: account_url(request, path),
+        multi_account=bool(active is not None and active.multi),
+        # Menu Akun hanya berguna bila multi-akun benar-benar aktif: menambah
+        # akun di mode tunggal tidak mengubah apa pun.
+        registry_ready=bool(
+            registry is not None and getattr(get_settings(request), "multi_account_enabled", False)
+        ),
+        **(extra or {}),
     )
 
 

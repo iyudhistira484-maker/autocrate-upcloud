@@ -48,6 +48,24 @@ def test_webhook_tanpa_secret_dilaporkan() -> None:
     assert any("TELEGRAM_WEBHOOK_SECRET" in problem for problem in problems)
 
 
+def test_kunci_enkripsi_akun_divalidasi_saat_multi_akun() -> None:
+    """Keputusan produk: kunci akun wajib, >= 32 karakter, dan beda dari sesi."""
+    def problems(**overrides) -> list[str]:
+        return make(multi_account_enabled=True, **overrides).startup_problems()
+
+    assert not any("ENCRYPTION" in p for p in problems(accounts_encryption_key="k" * 40))
+    assert any("ENCRYPTION" in p for p in problems(accounts_encryption_key=""))
+    assert any("minimal 32" in p for p in problems(accounts_encryption_key="pendek"))
+    # Sama dengan SESSION_SECRET: ditolak (mengganti kunci sesi tidak boleh
+    # memaksa semua token akun diisi ulang).
+    assert any("BERBEDA dari SESSION_SECRET" in p for p in problems(accounts_encryption_key="s" * 40))
+    # Bila multi-akun mati, kunci tidak diminta.
+    assert not any(
+        "ENCRYPTION" in p
+        for p in make(multi_account_enabled=False, accounts_encryption_key="").startup_problems()
+    )
+
+
 def test_allowed_ids_parsing() -> None:
     settings = make(allowed_telegram_ids=" 111, 222 ,333")
     assert settings.allowed_telegram_id_set == frozenset({111, 222, 333})

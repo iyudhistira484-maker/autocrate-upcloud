@@ -236,3 +236,13 @@
     button.setAttribute("type", "button");
   });
 })();
+
+/* Pemilih akun: pindah ke URL akun yang dipilih (server-side, tanpa state
+   di klien selain navigasi). */
+(function () {
+  var select = document.querySelector("[data-account-select]");
+  if (!select) return;
+  select.addEventListener("change", function () {
+    if (select.value) window.location.assign(select.value);
+  });
+})();

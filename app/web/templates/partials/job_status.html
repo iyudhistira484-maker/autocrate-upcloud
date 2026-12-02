@@ -53,9 +53,9 @@
     {% endif %}
     <div class="row">
       {% if job.uuid %}
-        <a class="btn btn-primary" href="/servers/{{ job.uuid }}">Buka detail VPS</a>
+        <a class="btn btn-primary" href="{{ url_for('/servers/' ~ job.uuid) }}">Buka detail VPS</a>
       {% endif %}
-      <a class="btn btn-secondary" href="/">Kembali ke daftar</a>
+      <a class="btn btn-secondary" href="{{ url_for('/') }}">Kembali ke daftar</a>
     </div>
   </div>
   {% else %}

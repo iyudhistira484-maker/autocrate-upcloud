@@ -23,7 +23,9 @@
     {% elif account %}
       <dl class="dl">
         <div><dt>Username</dt><dd><span class="mono">{{ account.username }}</span></dd></div>
-        <div><dt>Saldo kredit</dt><dd class="num">{{ account.total_credits | currency(config.currency) }}{% if account.total_credits < config.min_credits %} <span class="badge" data-kind="warning"><span class="dot" aria-hidden="true"></span>Di bawah minimum {{ config.min_credits | currency(config.currency) }}</span>{% endif %}</dd></div>
+        {# Nominal saldo sengaja tidak ditampilkan; cukup status kemampuan
+           memakai ambang MIN_CREDITS_REQUIRED (tanpa angka kredit). #}
+        <div><dt>Saldo</dt><dd>{% if account.total_credits < config.min_credits %}<span class="badge" data-kind="warning"><span class="dot" aria-hidden="true"></span>Di bawah ambang minimum — pembuatan VPS nonaktif</span>{% else %}<span class="badge" data-kind="success">Cukup untuk pembuatan VPS</span>{% endif %}</dd></div>
         <div><dt>Batas resource</dt><dd class="num">{% if limit_parts %}{{ limit_parts | join(' / ') }}{% else %}tidak dilaporkan API{% endif %}</dd></div>
         <div><dt>Mode trial</dt><dd>{{ 'Ya' if account.trial_mode else 'Tidak' }}</dd></div>
         <div><dt>Token API</dt><dd>{{ 'Terisi di .env (tidak pernah ditampilkan)' if settings.has_upcloud_token else 'Kosong — isi UPCLOUD_API_TOKEN di .env' }}</dd></div>
@@ -51,7 +53,7 @@
 
   <section class="section" aria-labelledby="preferensi">
     <h2 id="preferensi">Preferensi form buat VPS</h2>
-    <form method="post" action="/settings" class="stack">
+    <form method="post" action="{{ url_for('/settings') }}" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="prefs">
         <div class="field">
@@ -107,7 +109,7 @@
     {% else %}
     <p class="muted">Cache masih kosong — data akan diambil saat halaman pertama dibuka.</p>
     {% endif %}
-    <form method="post" action="/settings/cache/refresh" class="form-actions">
+    <form method="post" action="{{ url_for('/settings/cache/refresh') }}" class="form-actions">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="btn btn-secondary" data-submit-btn data-progress-label="Memuat ulang…">Muat ulang dari UpCloud</button>
     </form>

@@ -12,6 +12,8 @@ from fastapi.responses import HTMLResponse, Response
 from app.db import repository as repo
 from app.db.repository import LogFilter
 from app.db.session import Database
+from app.db.models import DEFAULT_ACCOUNT_ID
+from app.web.accounts import account_url
 from app.web.deps import get_db, get_settings, page_context
 
 router = APIRouter()
@@ -60,6 +62,14 @@ def _fetch(
         return repo.list_logs(session, filters=filters, limit=limit, offset=offset)
 
 
+def _account_id(request: Request) -> int:
+    """Akun aktif; log tanpa akun (mode lama) memakai akun bawaan."""
+    active = getattr(request.state, "account", None)
+    if active is not None and active.snapshot is not None:
+        return int(active.snapshot.id)
+    return DEFAULT_ACCOUNT_ID
+
+
 @router.get("/logs", response_class=HTMLResponse)
 async def logs_list(
     request: Request,
@@ -85,6 +95,8 @@ async def logs_list(
         days = ""
 
     filters = LogFilter(
+        # Log dibatasi ke akun aktif: aktivitas akun lain bukan urusan halaman ini.
+        account_id=_account_id(request),
         action=action or None,
         status=status if status in {"ok", "failed"} else None,
         actor_kind=actor if actor in {"web", "telegram", "system"} else None,
@@ -113,7 +125,7 @@ async def logs_list(
         }.items()
         if value
     }
-    base_url = "/logs?" + (urlencode(params) + "&" if params else "")
+    base_url = account_url(request, "/logs") + "?" + (urlencode(params) + "&" if params else "")
 
     context = {
         **page_context(request, active_nav="logs"),

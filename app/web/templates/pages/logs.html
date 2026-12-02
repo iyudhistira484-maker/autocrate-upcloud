@@ -18,7 +18,7 @@
 <section class="panel" aria-labelledby="log-heading">
   <h2 class="visually-hidden" id="log-heading">Daftar log</h2>
   <div class="panel-head">
-    <form method="get" action="/logs" class="toolbar" role="search">
+    <form method="get" action="{{ url_for('/logs') }}" class="toolbar" role="search">
       <label class="search">
         <span class="visually-hidden">Cari log</span>
         {{ icon('search', 16) }}
@@ -52,7 +52,7 @@
         {% endfor %}
       </select>
       <button type="submit" class="btn btn-secondary">Terapkan</button>
-      {% if filters_active %}<a class="reset" href="/logs">Reset filter</a>{% endif %}
+      {% if filters_active %}<a class="reset" href="{{ url_for('/logs') }}">Reset filter</a>{% endif %}
     </form>
   </div>
 

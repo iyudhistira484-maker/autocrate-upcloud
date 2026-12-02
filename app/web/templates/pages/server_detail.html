@@ -4,7 +4,7 @@
 {% block title %}{{ server.hostname if server else 'VPS' }}{% endblock %}
 
 {% block crumbs %}
-<a href="/">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">{{ server.hostname if server else 'Tidak ditemukan' }}</span>
+<a href="{{ url_for('/') }}">Server</a> <span aria-hidden="true">/</span> <span aria-current="page">{{ server.hostname if server else 'Tidak ditemukan' }}</span>
 {% endblock %}
 
 {% block content %}
@@ -24,17 +24,17 @@
     </p>
   </div>
   <div class="head-actions">
-    <form method="post" action="/servers/{{ server.uuid }}/power" data-power-form>
+    <form method="post" action="{{ url_for('/servers/' ~ server.uuid ~ '/power') }}" data-power-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="action" value="start">
       <button type="submit" class="btn btn-secondary" {% if not can_start %}disabled title="Start hanya untuk VPS yang berhenti"{% endif %}>Mulai</button>
     </form>
-    <form method="post" action="/servers/{{ server.uuid }}/power" data-power-form>
+    <form method="post" action="{{ url_for('/servers/' ~ server.uuid ~ '/power') }}" data-power-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="action" value="stop">
       <button type="submit" class="btn btn-secondary" {% if not can_stop %}disabled title="Stop hanya untuk VPS yang berjalan"{% endif %}>Hentikan</button>
     </form>
-    <form method="post" action="/servers/{{ server.uuid }}/power" data-power-form>
+    <form method="post" action="{{ url_for('/servers/' ~ server.uuid ~ '/power') }}" data-power-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="action" value="restart">
       <button type="submit" class="btn btn-secondary" {% if not can_restart %}disabled title="Mulai ulang hanya untuk VPS yang berjalan"{% endif %}>Mulai ulang</button>
@@ -45,9 +45,9 @@
 <div class="form-grid">
   <div class="form-main">
     <div class="tabs" role="tablist" aria-label="Bagian detail">
-      <a href="/servers/{{ server.uuid }}" role="tab" aria-selected="true" aria-current="page">Ringkasan</a>
-      <a href="/servers/{{ server.uuid }}#storage" role="tab">Storage</a>
-      <a href="/logs?q={{ server.uuid }}" role="tab">Log VPS ini</a>
+      <a href="{{ url_for('/servers/' ~ server.uuid) }}" role="tab" aria-selected="true" aria-current="page">Ringkasan</a>
+      <a href="{{ url_for('/servers/' ~ server.uuid) }}#storage" role="tab">Storage</a>
+      <a href="{{ url_for('/logs?q=' ~ server.uuid) }}" role="tab">Log VPS ini</a>
     </div>
 
     <section class="section" aria-labelledby="detail-ringkasan">
@@ -112,7 +112,7 @@
         "Hapus " ~ server.hostname ~ "?",
         "Server dan storage-nya dihapus permanen. Ketik hostname untuk mengaktifkan tombol hapus.",
         "Hapus permanen",
-        form_action="/servers/" ~ server.uuid ~ "/delete",
+        form_action=url_for('/servers/' ~ server.uuid ~ '/delete'),
         requires_text=server.hostname
     ) }}
   </div>

@@ -91,6 +91,8 @@ class ServerJob:
     detail: str = ""
     server: ServerDetail | None = None
     one_time_password: str | None = None
+    # Akun pemilik job: log harus tercatat di akun yang benar.
+    account_id: int = 1
     error_code: str = ""
     created_at: float = field(default_factory=time.monotonic)
     cancel_requested: bool = False
@@ -139,15 +141,23 @@ class WebFlowStore:
     def get(self, key: str) -> ServerJob | None:
         return self._jobs.get(key)
 
-    def owned_by(self, key: str, actor: Actor) -> ServerJob | None:
+    def owned_by(self, key: str, actor: Actor, account_id: int | None = None) -> ServerJob | None:
+        """Job milik aktor ini — dan, bila diberikan, milik akun ini.
+
+        Akun ikut diperiksa: dengan multi-akun, aktor yang sama (admin) bekerja
+        untuk beberapa akun, sehingga tanpa pemeriksaan akun job milik akun lain
+        bisa dibuka dan hostname-nya bocor.
+        """
         job = self._jobs.get(key)
         if job is None or job.actor != actor:
             return None
+        if account_id is not None and job.account_id != int(account_id):
+            return None
         return job
 
-    def take_password(self, key: str, actor: Actor) -> str | None:
+    def take_password(self, key: str, actor: Actor, account_id: int | None = None) -> str | None:
         """Ambil password sekali pakai; setelah dibaca, dihapus dari memori."""
-        job = self.owned_by(key, actor)
+        job = self.owned_by(key, actor, account_id)
         if job is None:
             return None
         password, job.one_time_password = job.one_time_password, None
@@ -223,6 +233,7 @@ async def run_create_job(
                     target_label=job.spec.hostname,
                     message=message,
                     dry_run=service.is_dry_run(),
+                    account_id=job.account_id,
                 )
         except Exception:  # pragma: no cover - DB sementara tidak tersedia
             logger.exception("gagal menulis log aktivitas")
@@ -230,7 +241,9 @@ async def run_create_job(
     def finish_key(state: str) -> None:
         try:
             with db.begin() as session:
-                repo.finish_idempotent_action(session, job.key, state=state, server_uuid=job.uuid)
+                repo.finish_idempotent_action(
+                    session, job.key, state=state, server_uuid=job.uuid, account_id=job.account_id
+                )
         except Exception:  # pragma: no cover
             logger.exception("gagal menutup kunci idempotensi")
 
@@ -337,9 +350,11 @@ def build_create_job(
     os_title: str,
     dry_run: bool,
     key: str | None = None,
+    account_id: int = 1,
 ) -> ServerJob:
     return ServerJob(
         key=key or uuidlib.uuid4().hex,
+        account_id=account_id,
         actor=actor,
         spec=spec,
         zone_label=zone_label,
@@ -364,6 +379,7 @@ async def run_destroy(
     service: UpCloudService,
     db: Database,
     store: WebFlowStore,
+    account_id: int = 1,
 ) -> str:
     """Hapus VPS (stop → tunggu stopped → delete). Mengembalikan pesan hasil/error."""
     try:
@@ -374,13 +390,15 @@ async def run_destroy(
             on_progress=_destroy_progress(store, slot_key),
         )
     except AppError as error:
-        _log_destroy(db, actor, server_uuid, hostname, "failed", error.message, service)
+        _log_destroy(
+            db, actor, server_uuid, hostname, "failed", error.message, service, account_id
+        )
         store.close_slot(slot_key, message=error.message)
         return error.message
     except Exception:  # pragma: no cover
         logger.exception("penghapusan VPS gagal tak terduga")
         message = "Penghapusan berhenti karena kesalahan tak terduga."
-        _log_destroy(db, actor, server_uuid, hostname, "failed", message, service)
+        _log_destroy(db, actor, server_uuid, hostname, "failed", message, service, account_id)
         store.close_slot(slot_key, message=message)
         return message
 
@@ -390,7 +408,9 @@ async def run_destroy(
     except Exception:  # pragma: no cover
         logger.exception("gagal menandai server terhapus di registry")
 
-    _log_destroy(db, actor, server_uuid, hostname, "ok", f"{server_uuid} dihapus", service)
+    _log_destroy(
+        db, actor, server_uuid, hostname, "ok", f"{server_uuid} dihapus", service, account_id
+    )
     store.close_slot(slot_key, message="")
     if service.is_dry_run():
         return "Mode DRY_RUN: tidak ada server nyata yang dihapus."
@@ -421,11 +441,13 @@ def _log_destroy(
     status: str,
     message: str,
     service: UpCloudService,
+    account_id: int = 1,
 ) -> None:
     try:
         with db.begin() as session:
             repo.add_log(
                 session,
+                account_id=account_id,
                 actor_kind=actor.kind,
                 actor_id=actor.id,
                 action="destroy_server",

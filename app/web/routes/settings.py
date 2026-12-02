@@ -16,8 +16,10 @@ from app.core.errors import AppError, ValidationError
 from app.core.formatting import format_memory
 from app.core.validation import validate_storage_size
 from app.db import repository as repo
+from app.db.models import DEFAULT_ACCOUNT_ID
 from app.db.session import Database
 from app.upcloud.models import AccountInfo
+from app.web.accounts import account_url
 from app.web.deps import (
     add_flash,
     get_actor,
@@ -31,14 +33,22 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _read(db: Database) -> dict[str, str]:
+def _account_id(request: Request) -> int:
+    """Setelan disimpan per akun; tanpa multi-akun selalu akun bawaan."""
+    active = getattr(request.state, "account", None)
+    if active is not None and active.snapshot is not None:
+        return int(active.snapshot.id)
+    return DEFAULT_ACCOUNT_ID
+
+
+def _read(db: Database, account_id: int = DEFAULT_ACCOUNT_ID) -> dict[str, str]:
     with db.begin() as session:
-        return repo.get_settings_map(session)
+        return repo.get_settings_map(session, account_id=account_id)
 
 
 @router.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     settings = get_settings(request)
     db = get_db(request)
 
@@ -52,7 +62,7 @@ async def settings_page(request: Request) -> Response:
         account_detail = error.detail
 
     cache = service.cache.snapshot()
-    saved = await asyncio.to_thread(_read, db)
+    saved = await asyncio.to_thread(_read, db, _account_id(request))
 
     zones = []
     plans = []
@@ -72,7 +82,8 @@ async def settings_page(request: Request) -> Response:
     if limits.get("memory") is not None:
         limit_parts.append(format_memory(limits["memory"]))
     if limits.get("storage_total") is not None:
-        limit_parts.append(f"{limits['storage_total']} GB storage")
+        # `storage_total` dalam MiB -> tampilkan sebagai GB agar cocok dengan UI lain.
+        limit_parts.append(f"{int(limits['storage_total']) // 1024} GB storage")
 
     context = {
         **page_context(request, active_nav="settings"),
@@ -112,7 +123,7 @@ async def settings_save(
     template_uuid: str = Form(""),
     storage_size_gb: str = Form(""),
 ) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     db = get_db(request)
     actor = get_actor(request)
 
@@ -132,7 +143,7 @@ async def settings_save(
             size = validate_storage_size(storage_size_gb, minimum=minimum)
     except ValidationError as error:
         add_flash(request, error.message, level="danger")
-        return RedirectResponse("/settings", status_code=303)
+        return RedirectResponse(account_url(request, "/settings"), status_code=303)
 
     values = {
         "default_zone": zone,
@@ -141,9 +152,11 @@ async def settings_save(
         "default_storage_size_gb": str(size) if size else "",
     }
 
+    account_id = _account_id(request)
+
     def _save():
         with db.begin() as session:
-            repo.set_settings(session, values)
+            repo.set_settings(session, values, account_id=account_id)
             repo.add_log(
                 session,
                 actor_kind=actor.kind,
@@ -155,16 +168,17 @@ async def settings_save(
                 target_label="preferensi form",
                 message="default zone/plan/template/storage diperbarui",
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
 
     await asyncio.to_thread(_save)
     add_flash(request, "Preferensi form disimpan.")
-    return RedirectResponse("/settings", status_code=303)
+    return RedirectResponse(account_url(request, "/settings"), status_code=303)
 
 
 @router.post("/settings/cache/refresh", response_class=HTMLResponse)
 async def settings_refresh_cache(request: Request) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     db = get_db(request)
     actor = get_actor(request)
     try:
@@ -175,7 +189,9 @@ async def settings_refresh_cache(request: Request) -> Response:
             f"Gagal memuat ulang data referensi: {error.message}",
             level="danger",
         )
-        return RedirectResponse("/settings", status_code=303)
+        return RedirectResponse(account_url(request, "/settings"), status_code=303)
+
+    account_id = _account_id(request)
 
     def _log():
         with db.begin() as session:
@@ -190,8 +206,9 @@ async def settings_refresh_cache(request: Request) -> Response:
                 target_label="cache referensi",
                 message=f"dimuat ulang: {', '.join(sorted(ages))}",
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
 
     await asyncio.to_thread(_log)
     add_flash(request, "Data referensi dimuat ulang dari UpCloud.")
-    return RedirectResponse("/settings", status_code=303)
+    return RedirectResponse(account_url(request, "/settings"), status_code=303)

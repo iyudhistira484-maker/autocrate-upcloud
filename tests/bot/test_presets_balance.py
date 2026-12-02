@@ -140,11 +140,13 @@ async def test_preset_tombol_kembali_ke_daftar(harness) -> None:
 # ---------------------------------------------------------------------------
 # Balance
 # ---------------------------------------------------------------------------
-async def test_balance_menampilkan_saldo_dan_batas(harness) -> None:
+async def test_balance_menampilkan_status_saldo_tanpa_nominal(harness) -> None:
+    """Saldo tidak ditampilkan sebagai nominal (keputusan produk)."""
     await harness.send("/balance")
     text = harness.last_text()
     assert "Saldo" in text
-    assert "USD 42,50" in text
+    assert "USD 42,50" not in text
+    assert "cukup" in text
     assert "VPS      : <code>0/5</code>" in text
     assert "64 vCPU" in text
     assert "contoh-user" in text

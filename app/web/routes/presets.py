@@ -14,6 +14,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.core.errors import AppError, ValidationError
 from app.db import repository as repo
+from app.db.models import DEFAULT_ACCOUNT_ID
+from app.web.accounts import account_url
 from app.db.session import Database
 from app.upcloud.service import UpCloudService
 from app.web.deps import (
@@ -34,7 +36,16 @@ def _render(request: Request, template: str, context: dict, *, status_code: int 
     return request.app.state.templates.TemplateResponse(request, template, merged, status_code=status_code)
 
 
-def _log(db: Database, actor, action: str, status: str, label: str, message: str, service: UpCloudService) -> None:
+def _log(
+    db: Database,
+    actor,
+    action: str,
+    status: str,
+    label: str,
+    message: str,
+    service: UpCloudService,
+    account_id: int = DEFAULT_ACCOUNT_ID,
+) -> None:
     try:
         with db.begin() as session:
             repo.add_log(
@@ -48,6 +59,7 @@ def _log(db: Database, actor, action: str, status: str, label: str, message: str
                 target_label=label,
                 message=message,
                 dry_run=service.is_dry_run(),
+                account_id=account_id,
             )
     except Exception:  # pragma: no cover
         logger.exception("gagal menulis log preset")
@@ -62,7 +74,7 @@ async def _form_context(
     mode: str = "create",
     status_code: int = 200,
 ) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     context: dict = {
         "form": form,
         "errors": errors or {},
@@ -103,18 +115,26 @@ async def _form_context(
 @router.get("/presets", response_class=HTMLResponse)
 async def presets_list(request: Request) -> Response:
     db = get_db(request)
-    presets = await asyncio.to_thread(_list, db)
+    presets = await asyncio.to_thread(_list, db, _account_id(request))
     return _render(request, "pages/presets.html", {"presets": presets})
 
 
-def _list(db: Database):
+def _account_id(request: Request) -> int:
+    """Akun aktif (multi-akun) atau akun default; preset tidak boleh tercampur."""
+    active = getattr(request.state, "account", None)
+    if active is not None and active.snapshot is not None:
+        return int(active.snapshot.id)
+    return DEFAULT_ACCOUNT_ID
+
+
+def _list(db: Database, account_id: int = DEFAULT_ACCOUNT_ID):
     with db.begin() as session:
-        return repo.list_presets(session)
+        return repo.list_presets(session, account_id=account_id)
 
 
 @router.get("/presets/new", response_class=HTMLResponse)
 async def preset_new(request: Request) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     form: dict[str, str] = {}
     try:
         prefill = await service.prefill_defaults()
@@ -129,9 +149,21 @@ async def preset_new(request: Request) -> Response:
     return await _form_context(request, form=form)
 
 
+@router.post("/presets/new")
+async def preset_new_post(request: Request) -> Response:
+    """Jaring pengaman: POST ke path form tidak boleh diserap rute detail.
+
+    Tanpa rute ini, `POST /presets/new` cocok dengan `/presets/{preset_id}`
+    dan pengguna menerima 422 JSON di aplikasi HTML. Form yang benar selalu
+    mengirim ke `/presets`; bila ada yang salah kirim, kembalikan ke form.
+    """
+    add_flash(request, "Form preset belum terkirim. Periksa isian lalu simpan lagi.", level="warning")
+    return RedirectResponse(account_url(request, "/presets/new"), status_code=303)
+
+
 @router.post("/presets", response_class=HTMLResponse)
 async def preset_create(request: Request) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     db = get_db(request)
     actor = get_actor(request)
     raw = {key: str(value) for key, value in (await request.form()).items() if isinstance(value, str)}
@@ -143,7 +175,8 @@ async def preset_create(request: Request) -> Response:
             request, form=raw, errors={(error.field or "name"): error.message}, status_code=422
         )
 
-    exists = await asyncio.to_thread(_by_name, db, parsed.values["name"])
+    account_id = _account_id(request)
+    exists = await asyncio.to_thread(_by_name, db, parsed.values["name"], account_id)
     if exists is not None:
         return await _form_context(
             request,
@@ -158,6 +191,7 @@ async def preset_create(request: Request) -> Response:
                 session,
                 {
                     **parsed.values,
+                    "account_id": account_id,
                     "storage_size_gb": int(parsed.values["storage_size_gb"]),
                     "created_by_kind": actor.kind,
                     "created_by_id": actor.id,
@@ -165,23 +199,23 @@ async def preset_create(request: Request) -> Response:
             )
 
     preset = await asyncio.to_thread(_create)
-    _log(db, actor, "create_preset", "ok", preset.name, f"preset #{preset.id} dibuat", service)
+    _log(db, actor, "create_preset", "ok", preset.name, f"preset #{preset.id} dibuat", service, account_id)
     add_flash(request, f"Preset “{preset.name}” disimpan.")
-    return RedirectResponse("/presets", status_code=303)
+    return RedirectResponse(account_url(request, "/presets"), status_code=303)
 
 
-def _by_name(db: Database, name: str):
+def _by_name(db: Database, name: str, account_id: int = DEFAULT_ACCOUNT_ID):
     with db.begin() as session:
-        return repo.get_preset_by_name(session, name)
+        return repo.get_preset_by_name(session, name, account_id=account_id)
 
 
 @router.get("/presets/{preset_id}/edit", response_class=HTMLResponse)
 async def preset_edit(request: Request, preset_id: int) -> Response:
     db = get_db(request)
-    preset = await asyncio.to_thread(_get, db, preset_id)
+    preset = await asyncio.to_thread(_get, db, preset_id, _account_id(request))
     if preset is None:
         add_flash(request, "Preset tidak ditemukan.", level="warning")
-        return RedirectResponse("/presets", status_code=303)
+        return RedirectResponse(account_url(request, "/presets"), status_code=303)
     form = {
         "name": preset.name,
         "zone": preset.zone,
@@ -193,20 +227,22 @@ async def preset_edit(request: Request, preset_id: int) -> Response:
     return await _form_context(request, form=form, preset_id=preset.id, mode="edit")
 
 
-def _get(db: Database, preset_id: int):
+def _get(db: Database, preset_id: int, account_id: int = DEFAULT_ACCOUNT_ID):
+    """`None` bila preset milik akun lain (mencegah akses silang lewat id)."""
     with db.begin() as session:
-        return repo.get_preset(session, preset_id)
+        return repo.get_preset(session, preset_id, account_id=account_id)
 
 
 @router.post("/presets/{preset_id}", response_class=HTMLResponse)
 async def preset_update(request: Request, preset_id: int) -> Response:
-    service = get_service(request)
+    service = await get_service(request)
     db = get_db(request)
     actor = get_actor(request)
-    preset = await asyncio.to_thread(_get, db, preset_id)
+    account_id = _account_id(request)
+    preset = await asyncio.to_thread(_get, db, preset_id, account_id)
     if preset is None:
         add_flash(request, "Preset tidak ditemukan.", level="warning")
-        return RedirectResponse("/presets", status_code=303)
+        return RedirectResponse(account_url(request, "/presets"), status_code=303)
 
     raw = {key: str(value) for key, value in (await request.form()).items() if isinstance(value, str)}
     try:
@@ -221,7 +257,7 @@ async def preset_update(request: Request, preset_id: int) -> Response:
             status_code=422,
         )
 
-    other = await asyncio.to_thread(_by_name, db, parsed.values["name"])
+    other = await asyncio.to_thread(_by_name, db, parsed.values["name"], account_id)
     if other is not None and other.id != preset_id:
         return await _form_context(
             request,
@@ -234,7 +270,7 @@ async def preset_update(request: Request, preset_id: int) -> Response:
 
     def _update():
         with db.begin() as session:
-            current = repo.get_preset(session, preset_id)
+            current = repo.get_preset(session, preset_id, account_id=account_id)
             assert current is not None
             return repo.update_preset(
                 session,
@@ -243,41 +279,42 @@ async def preset_update(request: Request, preset_id: int) -> Response:
             )
 
     updated = await asyncio.to_thread(_update)
-    _log(db, actor, "update_preset", "ok", updated.name, f"preset #{preset_id} diperbarui", service)
+    _log(db, actor, "update_preset", "ok", updated.name, f"preset #{preset_id} diperbarui", service, account_id)
     add_flash(request, "Perubahan preset disimpan.")
-    return RedirectResponse("/presets", status_code=303)
+    return RedirectResponse(account_url(request, "/presets"), status_code=303)
 
 
 @router.post("/presets/{preset_id}/delete", response_class=HTMLResponse)
 async def preset_delete(request: Request, preset_id: int) -> Response:
     db = get_db(request)
-    service = get_service(request)
+    service = await get_service(request)
     actor = get_actor(request)
-    preset = await asyncio.to_thread(_get, db, preset_id)
+    account_id = _account_id(request)
+    preset = await asyncio.to_thread(_get, db, preset_id, account_id)
     if preset is None:
         add_flash(request, "Preset tidak ditemukan.", level="warning")
-        return RedirectResponse("/presets", status_code=303)
+        return RedirectResponse(account_url(request, "/presets"), status_code=303)
     name = preset.name
 
     def _delete():
         with db.begin() as session:
-            current = repo.get_preset(session, preset_id)
+            current = repo.get_preset(session, preset_id, account_id=account_id)
             if current is not None:
                 repo.delete_preset(session, current)
 
     await asyncio.to_thread(_delete)
-    _log(db, actor, "delete_preset", "ok", name, f"preset #{preset_id} dihapus", service)
+    _log(db, actor, "delete_preset", "ok", name, f"preset #{preset_id} dihapus", service, account_id)
     add_flash(request, f"Preset “{name}” dihapus.", level="info")
-    return RedirectResponse("/presets", status_code=303)
+    return RedirectResponse(account_url(request, "/presets"), status_code=303)
 
 
 @router.post("/presets/{preset_id}/use", response_class=HTMLResponse)
 async def preset_use(request: Request, preset_id: int) -> Response:
     """Teruskan ke form pembuatan dengan nilai preset terisi."""
     db = get_db(request)
-    preset = await asyncio.to_thread(_get, db, preset_id)
+    preset = await asyncio.to_thread(_get, db, preset_id, _account_id(request))
     if preset is None:
         add_flash(request, "Preset tidak ditemukan.", level="warning")
-        return RedirectResponse("/presets", status_code=303)
+        return RedirectResponse(account_url(request, "/presets"), status_code=303)
     add_flash(request, f"Preset “{preset.name}” dipakai. Periksa isian sebelum membuat VPS.", level="info")
-    return RedirectResponse(f"/servers/new?preset={preset.id}", status_code=303)
+    return RedirectResponse(account_url(request, f"/servers/new?preset={preset.id}"), status_code=303)
