@@ -80,15 +80,8 @@ def plans(plans: list[Plan], *, page: int = 0, per_page: int = 6) -> InlineKeybo
     rows: list[list[tuple[str, str]]] = []
     for index in range(0, len(chunk), 2):
         pair = chunk[index : index + 2]
-        rows.append(
-            [
-                (
-                    f"{plan.name.replace('xCPU', 'x').replace('-', ' ')}",
-                    f"{CB}:plan:{plan.name}",
-                )
-                for plan in pair
-            ]
-        )
+        rows.append([(plan_label(plan), f"{CB}:plan:{plan.name}") for plan in pair])
+    rows.append([("Cari plan…", f"{CB}:plansearch:0")])
     nav: list[tuple[str, str]] = []
     if page > 0:
         nav.append(("Sebelumnya", f"{CB}:planpage:{page - 1}"))
@@ -216,8 +209,16 @@ def after_login() -> InlineKeyboardMarkup:
 
 
 def plan_label(plan: Plan, estimate: str | None = None) -> str:
-    """Label dua baris ringkas untuk tombol plan (dipakai bila perlu teks)."""
-    text = f"{plan.name} · {format_memory(plan.memory_mb)}"
+    """Label tombol plan.
+
+    Nama plan dipakai **apa adanya**: UpCloud punya ~190 plan aktif dan
+    singkatan seperti "1x 1GB" membuat pengguna menebak. Memori ditambahkan
+    hanya bila berbeda dari nama plan.
+    """
+    text = plan.name
+    memori = format_memory(plan.memory_mb)
+    if memori and memori.lower() not in plan.name.lower():
+        text += f" · {memori}"
     if estimate:
         text += f" · {estimate}"
     return text

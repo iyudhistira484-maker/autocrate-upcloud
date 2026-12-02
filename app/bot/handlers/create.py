@@ -41,7 +41,7 @@ from app.core.formatting import format_currency
 from app.core.validation import validate_hostname, validate_ssh_public_keys, validate_storage_size
 from app.db import repository as repo
 from app.db.session import Database
-from app.upcloud.models import ServerDetail
+from app.upcloud.models import Plan, ServerDetail
 from app.upcloud.service import Actor, ServerSpec, UpCloudService
 
 logger = logging.getLogger(__name__)
@@ -178,6 +178,70 @@ async def cb_plan_page(callback: CallbackQuery, state: FSMContext, service: UpCl
         texts.plan_menu(str(data.get("zone", "")), cheapest_hint=None),
         keyboards.plans(plans, page=page, per_page=PER_PAGE),
     )
+
+
+@router.callback_query(CreateFlow.plan, F.data.startswith("act:plansearch:"))
+async def cb_plan_cari(callback: CallbackQuery, state: FSMContext) -> None:
+    """UpCloud punya ~190 plan aktif: menelusuri 32 halaman tombol tidak masuk akal.
+
+    Pencarian menerima nama ("2xCPU-4GB"), angka ("4gb", "8 core"), atau
+    gabungan, lalu menampilkan hasilnya sebagai tombol.
+    """
+    await state.set_state(CreateFlow.plan_cari)
+    await safe_answer(callback)
+    await edit_or_send(
+        callback,
+        texts.plan_cari_prompt(),
+        keyboards.back_cancel(back="plan"),
+    )
+
+
+@router.message(CreateFlow.plan_cari)
+async def msg_plan_cari(message: Message, state: FSMContext, service: UpCloudService) -> None:
+    kuery = (message.text or "").strip()
+    if not kuery:
+        await message.answer(texts.plan_cari_prompt(), reply_markup=keyboards.back_cancel(back="plan"))
+        return
+    plans = [plan for plan in await service.list_plans() if plan.current_offering]
+    cocok = cari_plan(plans, kuery)
+    await state.set_state(CreateFlow.plan)
+    if not cocok:
+        contoh = ", ".join(plan.name for plan in plans[:3])
+        await message.answer(
+            texts.error_message(
+                f"Tidak ada plan yang cocok dengan \"{kuery}\".",
+                f"Coba nama seperti {contoh}, atau angka seperti 4GB / 8 core. "
+                "Kosongkan pencarian dengan tombol Kembali untuk melihat daftar.",
+            ),
+            reply_markup=keyboards.back_cancel(back="plan"),
+        )
+        return
+    await message.answer(
+        texts.plan_hasil(kuery, len(cocok)),
+        reply_markup=keyboards.plans(cocok, page=0, per_page=PER_PAGE),
+        disable_web_page_preview=True,
+    )
+
+
+def cari_plan(plans: list[Plan], kuery: str) -> list[Plan]:
+    """Cocokkan plan dengan nama atau angka.
+
+    "8gb" dan "4 core" harus menemukan plan yang sama dengan "8GB" dan
+    "4xCPU", jadi pencocokan dilakukan pada bentuk ternormalisasi, bukan
+    substring mentah.
+    """
+    q = kuery.strip().lower().replace(" ", "")
+    if not q:
+        return plans[:PER_PAGE]
+    hasil: list[Plan] = []
+    for plan in plans:
+        nama = plan.name.lower().replace(" ", "")
+        angka = f"{plan.memory_mb // 1024 if plan.memory_mb % 1024 == 0 else plan.memory_gb}gb"
+        bentuk = {nama, f"{plan.core_number}core", f"{plan.core_number}xcpu", angka}
+        if any(q in bentuk_item or q in nama for bentuk_item in bentuk):
+            hasil.append(plan)
+    hasil.sort(key=lambda p: (p.core_number, p.memory_mb))
+    return hasil
 
 
 @router.callback_query(CreateFlow.plan, F.data.startswith("act:back:zone"))

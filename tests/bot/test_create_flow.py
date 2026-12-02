@@ -540,3 +540,36 @@ async def test_galat_membawa_jalur_api_dan_jawaban_upstream() -> None:
     else:  # pragma: no cover
         raise AssertionError("galat tidak dilempar")
     await client.aclose()
+
+
+# ---------------------------------------------------------------------------
+# 190 plan: label utuh + pencarian
+# ---------------------------------------------------------------------------
+async def test_pencarian_plan_menemukan_lewat_nama_dan_angka() -> None:
+    """`4gb` dan `2xCPU` harus menemukan plan yang sama."""
+    from app.bot.handlers.create import cari_plan
+    from app.upcloud.models import Plan
+
+    plans = [
+        Plan("1xCPU-1GB", 1, 1024, 25, "maxiops", 1024, "general_purpose", True),
+        Plan("2xCPU-4GB", 2, 4096, 80, "maxiops", 4096, "general_purpose", True),
+        Plan("8xCPU-16GB", 8, 16384, 320, "maxiops", 5120, "general_purpose", True),
+        Plan("CLOUDNATIVE-2xCPU-8GB", 2, 8192, 0, "maxiops", 4096, "cloud_native", True),
+    ]
+    assert [p.name for p in cari_plan(plans, "4gb")] == ["2xCPU-4GB"]
+    assert "2xCPU-4GB" in [p.name for p in cari_plan(plans, "2xCPU")]
+    assert [p.name for p in cari_plan(plans, "8core")] == ["8xCPU-16GB"]
+    assert "CLOUDNATIVE-2xCPU-8GB" in [p.name for p in cari_plan(plans, "cloudnative")]
+    assert cari_plan(plans, "tidak-ada-plan-ini") == []
+
+
+async def test_label_plan_tidak_disingkat() -> None:
+    """Nama plan dipakai utuh: memotongnya membuat pengguna memilih plan salah."""
+    from app.bot.keyboards import plans as plans_kb
+    from app.upcloud.models import Plan
+
+    plan = Plan("CLOUDNATIVE-2xCPU-8GB", 2, 8192, 0, "maxiops", 4096, "cloud_native", True)
+    rows = plans_kb([plan]).inline_keyboard
+    label = rows[0][0].text
+    assert label.startswith("CLOUDNATIVE-2xCPU-8GB")
+    assert any(btn.text.startswith("Cari plan") for row in rows for btn in row)

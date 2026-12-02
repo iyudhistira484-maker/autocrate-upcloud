@@ -493,3 +493,27 @@ def server_sudah_jadi(server: ServerDetail, spec) -> str:
     ]
     return "\n".join(lines)
 
+
+
+def plan_cari_prompt() -> str:
+    return "\n".join(
+        [
+            "<b>Cari plan</b>",
+            "",
+            "Ketik nama atau angkanya. Contoh: <code>2xCPU-4GB</code>, "
+            "<code>4gb</code>, <code>8core</code>.",
+            "",
+            "Menelusuri 190 plan tombol satu per satu tidak praktis, jadi "
+            "pakai pencarian ini bila plan yang dicari tidak ada di halaman pertama.",
+        ]
+    )
+
+
+def plan_hasil(kuery: str, jumlah: int) -> str:
+    return "\n".join(
+        [
+            f"<b>Hasil pencarian: {escape(kuery)}</b>",
+            f"<code>{jumlah}</code> plan cocok. Pilih satu untuk melihat "
+            "rincian biaya di ringkasan sebelum membuat VPS.",
+        ]
+    )
