@@ -3,6 +3,52 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.0] — 2026-12-02
+
+Rilis ini menutup celah keamanan pada dependensi dan menambah metrik untuk
+alerting. **Disarankan update dari 1.0.0.**
+
+### Ditambahkan
+
+- **Metrik Prometheus `/metrics`**: request per path berpola, histogram latensi,
+  aksi per hasil, durasi aksi UpCloud, jumlah VPS per akun, dan `build_info`
+  (versi + mode). Rute hanya didaftarkan bila `METRICS_ENABLED=true` **dan**
+  `METRICS_TOKEN` terisi; tanpa token hasilnya 404. Scrape memakai
+  `Authorization: Bearer <token>` atau `?token=`. Label tidak memuat hostname,
+  IP, nama akun, maupun nominal uang.
+- **Dependabot**: pip mingguan (patch + minor digabung, maks 5 PR), GitHub
+  Actions dan image Docker bulanan.
+- **Job CI `audit`**: `pip-audit` dijalankan pada setiap PR.
+- **`python -m scripts.bump_version patch|minor|major|X.Y.Z`**: menaikkan versi
+  di `pyproject.toml` dan `app/__init__.py` sekaligus, plus kerangka bagian baru
+  di CHANGELOG. Idempoten.
+- **`docs/RILIS.md`**: prosedur rilis 5 langkah, aturan pre-release, dan cara
+  membatalkan tag yang salah.
+- **`scripts/mock_upcloud_api.py`**: API UpCloud palsu untuk melihat dashboard
+  dengan data contoh (`python -m scripts.mock_upcloud_api --port 8062`).
+- **`python -m app.core.cli version`**: cetak versi aplikasi.
+- **`LICENSE` (MIT)**, `pyproject.toml` sebagai sumber versi tunggal, dan
+  workflow rilis `release.yml` (tag `v*` → verifikasi → image GHCR multi-arch →
+  GitHub Release dari CHANGELOG).
+
+### Diperbaiki
+
+- **6 dependensi dengan celah keamanan**: `cryptography` 44.0.0 (12 celah —
+  pustaka yang mengenkripsi token akun), `python-multipart` 0.0.20 (12),
+  `aiohttp` 3.11.18 (83), `starlette` 0.41.3 (14), `jinja2` 3.1.5 (2),
+  `pydantic-settings` 2.13.0 (1). `pip-audit` kini melaporkan
+  "No known vulnerabilities found".
+- `/metrics` dialihkan 307 ke prefiks akun oleh middleware multi-akun sebelum
+  rute sempat berjalan; kini terdaftar sebagai path publik.
+- `/healthz` melaporkan `"version": "7"` (nomor tahap pengembangan) alih-alih
+  versi rilis; kini berasal dari `pyproject.toml`.
+- `aiogram` 3.34.0 tidak dapat di-import di Python 3.11; dipin ke 3.29.1.
+
+### Catatan upgrade dari 1.0.0
+
+Tidak ada perubahan skema database dan tidak ada variabel wajib baru.
+`METRICS_TOKEN` opsional: selama kosong, `/metrics` tidak ada.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
