@@ -287,6 +287,15 @@ bisa mengunci diri sendiri.
 5. Atur `MAX_SERVERS`, `MIN_CREDITS_REQUIRED`, dan `MAX_MONTHLY_COST` sesuai
    anggaran.
 
+### Kalau ada yang rusak
+
+| Situasi | Dokumen |
+|---|---|
+| Aplikasi jalan tetapi perilakunya salah (login, token, VPS gagal) | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) |
+| Data/akses hilang, database rusak, perlu restore, lupa sandi | [`PEMULIHAN.md`](PEMULIHAN.md) |
+| Upgrade dari instalasi satu akun | [`UPGRADE-MULTI-AKUN.md`](UPGRADE-MULTI-AKUN.md) |
+| Merilis versi baru (bila Anda mem-fork) | [`RILIS.md`](RILIS.md) |
+
 ## Back-up
 
 SQLite berada di satu berkas (plus `-wal`/`-shm`). Back-up aman saat aplikasi
@@ -299,6 +308,17 @@ docker compose exec web python -c "import sqlite3;src=sqlite3.connect('/data/aut
 # systemd
 sudo -u autocrate sqlite3 /var/lib/autocrate/autocrate.db ".backup '/var/lib/autocrate/backup.db'"
 ```
+
+**Dua hal yang wajib ikut dicadangkan:**
+
+1. **`.env`** — berisi `ACCOUNTS_ENCRYPTION_KEY`. Cadangan database tanpa kunci
+   ini **tidak bisa memulihkan token akun**. Simpan di tempat terpisah.
+2. Cadangan yang **belum pernah diuji restore** bukan cadangan.
+
+Cara mengembalikan, memasang backup harian otomatis, dan menjalankan uji
+restore ada di **[`PEMULIHAN.md`](PEMULIHAN.md)** (§2 database rusak, §8 backup
+harian). Jalankan uji restore itu **sehari setelah pemasangan**, selagi
+tenang — bukan saat sudah panik.
 
 ## Metrik dan alerting (opsional)
 

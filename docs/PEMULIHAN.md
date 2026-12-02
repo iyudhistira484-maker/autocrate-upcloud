@@ -3,6 +3,11 @@
 Kumpulan situasi "aplikasi tidak bisa dipakai" beserta langkah pemulihannya.
 Semua perintah diuji pada instalasi Docker; versi systemd ditulis di sampingnya.
 
+> **Belum yakin ini masalah data atau masalah perilaku?**
+> Kalau aplikasi **jalan** tetapi hasilnya salah (login ditolak, token error,
+> VPS gagal dibuat), buka [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) lebih
+> dulu. Dokumen ini untuk **data atau akses yang hilang**.
+
 > **Aturan pertama: jangan panik dan jangan menimpa data.**
 > Sebelum mengubah apa pun, salin dulu berkas yang ada:
 > `cp /data/autocrate.db /data/autocrate.db.sebelum-perbaikan`

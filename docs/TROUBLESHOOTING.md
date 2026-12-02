@@ -3,6 +3,24 @@
 Diurutkan dari yang paling sering terjadi. Perintah `docker compose` di bawah
 dijalankan dari folder repo; untuk pemasangan systemd lihat kolom "systemd".
 
+> **Beda dengan [`PEMULIHAN.md`](PEMULIHAN.md).**
+> Dokumen ini untuk **aplikasi jalan tapi perilakunya salah** (login ditolak,
+> token error, VPS gagal dibuat).
+> Pindah ke **[runbook pemulihan](PEMULIHAN.md)** bila **data atau akses
+> hilang**: lupa sandi admin, database rusak/terhapus, semua token gagal
+> didekripsi, container restart terus, atau butuh memasang backup harian.
+
+### Daftar cepat → runbook pemulihan
+
+| Situasi | Bagian di `PEMULIHAN.md` |
+|---|---|
+| Lupa sandi admin / terkunci | §1 Lupa sandi admin |
+| Database rusak, terhapus, atau perlu restore cadangan | §2 Database rusak atau terhapus |
+| Semua akun error "token tidak bisa didekripsi" | §4 Semua token akun gagal didekripsi |
+| Container `restarting` terus | §3 Aplikasi mati / container restart terus |
+| VPS tidak muncul lagi setelah akun dihapus | §5 Akun UpCloud tertinggal / VPS jadi yatim |
+| Mau backup otomatis harian | §8 Backup harian |
+
 ---
 
 ## 1. Dashboard tidak bisa dibuka
@@ -32,6 +50,8 @@ Kalau `docker compose ps` menunjukkan `unhealthy` tapi log normal, cek
 | Gejala | Sebab | Perbaikan |
 |---|---|---|
 | "Username atau password salah" padahal benar | hash tidak cocok / `$` di `.env` rusak | bungkus hash dengan kutip tunggal; buat ulang dengan `python -m app.core.cli hash-password` |
+| Terkunci setelah salah 5× | rate limit login | tunggu 5 menit atau restart container (lihat `PEMULIHAN.md` §1) |
+| **Lupa sandi sama sekali** | — | [`PEMULIHAN.md` §1](PEMULIHAN.md#1-lupa-sandi-admin-dashboard) |
 | Langsung "Terlalu banyak percobaan" | rate limit `LOGIN_RATE_LIMIT_ATTEMPTS` | tunggu `LOGIN_RATE_LIMIT_WINDOW_SECONDS` atau restart container (hitungan ada di memori) |
 | Login sukses tapi kembali ke halaman login | cookie tidak tersimpan | pakai https + `PUBLIC_BASE_URL` yang sesuai; `SESSION_COOKIE_SECURE=auto` akan menolak cookie lewat http bila URL publik https |
 | `SESSION_SECRET minimal 32 karakter` | secret pendek atau kosong | `python -m app.core.cli gen-secret` |
@@ -46,6 +66,10 @@ docker compose exec web python -m app.core.cli check-config
 ---
 
 ## 3. Token UpCloud ditolak / data referensi kosong
+
+> Bila pesannya *"Token akun tidak bisa didekripsi: ACCOUNTS_ENCRYPTION_KEY
+> berbeda …"*, itu bukan token yang salah melainkan **kunci enkripsi** yang
+> berubah — ikuti [`PEMULIHAN.md` §4](PEMULIHAN.md#4-semua-token-akun-gagal-didekripsi).
 
 Halaman Pengaturan menampilkan "Akun tidak bisa dibaca" atau form buat kosong.
 
@@ -96,6 +120,9 @@ Kalau ragu, cek daftar server dulu — biaya berjalan sejak server dibuat.
 ---
 
 ## 6. Bot Telegram tidak merespons
+
+> Bila container `bot` sendiri yang `restarting` atau mati, lihat
+> [`PEMULIHAN.md` §6](PEMULIHAN.md#6-bot-telegram-tidak-merespons).
 
 ```bash
 # cek token & allowlist tanpa membocorkan nilai
