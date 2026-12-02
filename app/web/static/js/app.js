@@ -24,6 +24,19 @@
     toggle.setAttribute("aria-label", next === "dark" ? "Pakai tema terang" : "Pakai tema gelap");
   });
 
+  // --- Tampilkan / sembunyikan nilai rahasia --------------------------------
+  // Progresif: tanpa JS, kolom tetap `type=password` dan tombol tidak muncul.
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-reveal]");
+    if (!button) return;
+    var input = document.getElementById(button.getAttribute("data-reveal"));
+    if (!input) return;
+    var tampil = input.getAttribute("type") === "password";
+    input.setAttribute("type", tampil ? "text" : "password");
+    button.setAttribute("aria-pressed", tampil ? "true" : "false");
+    button.textContent = tampil ? "Sembunyikan" : "Tampilkan";
+  });
+
   // --- Toast ----------------------------------------------------------------
   var toastTimer = null;
   function toast(message) {
