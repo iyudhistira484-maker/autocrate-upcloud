@@ -165,6 +165,31 @@ async def cb_detail(
     )
 
 
+async def _tampilkan_daftar_terbaru(
+    callback: CallbackQuery,
+    service: UpCloudService,
+    pesan: str,
+    *,
+    alert: str | None = None,
+) -> None:
+    """VPS sudah hilang: beri tahu sebabnya, lalu kirim daftar yang sudah segar.
+
+    Dulu pengguna hanya melihat "Tidak berhasil / Sumber daya tidak ditemukan"
+    tanpa jalan keluar, padahal solusinya cukup memuat ulang daftar.
+    """
+    if alert:
+        await safe_answer(callback, alert, alert=True)
+    else:
+        await safe_answer(callback)
+    try:
+        servers = await service.list_servers()
+        teks = f"{pesan}\n\n{texts.server_list(servers, sum(1 for s in servers if s.is_active), service.settings.max_servers, page=0, per_page=PER_PAGE)}"
+        markup = keyboards.servers(servers, page=0, per_page=PER_PAGE)
+    except AppError:  # pragma: no cover - daftar pun gagal
+        teks, markup = pesan, keyboards.main_menu(dry_run=service.is_dry_run())
+    await edit_or_send(callback, teks, markup)
+
+
 # ---------------------------------------------------------------------------
 # Aksi daya
 # ---------------------------------------------------------------------------
@@ -186,6 +211,15 @@ async def _power(
     try:
         server = await func(server_uuid, actor)
         server = await service.wait_for_state(server_uuid, server.state, timeout_seconds=30)
+    except UpCloudNotFoundError:
+        _log(
+            db, actor, log_action, "failed", server_uuid, "server tidak ditemukan",
+            service, target_id=server_uuid, account_id=account_id,
+        )
+        await _tampilkan_daftar_terbaru(
+            callback, service, texts.server_hilang(server_uuid[:8])
+        )
+        return
     except AppError as error:
         _log(
             db, actor, log_action, "failed", server_uuid, error.message, service,
@@ -236,6 +270,9 @@ async def cb_delete_prompt(callback: CallbackQuery, state: FSMContext, service: 
     server_uuid = callback.data.split(":", 2)[2]
     try:
         server = await service.get_server(server_uuid)
+    except UpCloudNotFoundError:
+        await _tampilkan_daftar_terbaru(callback, service, texts.server_hilang(server_uuid[:8]))
+        return
     except AppError as error:
         await safe_answer(callback)
         await edit_or_send(callback, texts.error_message(error.message, error.detail))

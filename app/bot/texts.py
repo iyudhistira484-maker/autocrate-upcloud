@@ -374,6 +374,24 @@ def error_message(message: str, detail: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def server_hilang(hostname: str) -> str:
+    """VPS yang tombolnya ditekan sudah tidak ada di UpCloud.
+
+    Pesan ini sengaja menjelaskan *mengapa* tombol lama tidak berfungsi, bukan
+    sekadar "tidak berhasil": pengguna biasanya menekan tombol dari pesan lama.
+    """
+    return "\n".join(
+        [
+            "<b>VPS itu sudah tidak ada</b>",
+            "",
+            "Pesan yang Anda tekan mungkin sudah lama. "
+            f"VPS <code>{escape(hostname)}</code> tidak ditemukan di UpCloud sekarang.",
+            "",
+            "Daftar VPS di bawah sudah diperbarui — pilih lagi dari sana.",
+        ]
+    )
+
+
 def action_done(action: str, server: ServerDetail, dry_run: bool) -> str:
     label = {"start_server": "VPS dinyalakan", "stop_server": "VPS dihentikan", "restart_server": "VPS di-restart"}.get(
         action, "Aksi selesai"

@@ -8,9 +8,9 @@
   <meta name="color-scheme" content="light dark">
   <title>{% block title %}Dashboard{% endblock %} · PiuVps</title>
   {# Skrip terpisah (bukan inline) karena CSP: script-src 'self'. #}
-  <script src="/static/js/theme-init.js"></script>
-  <link rel="stylesheet" href="/static/css/tokens.css">
-  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/theme-init.js?v={{ asset_version }}"></script>
+  <link rel="stylesheet" href="/static/css/tokens.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ asset_version }}">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#12131a">
   {% block head %}{% endblock %}
@@ -90,7 +90,7 @@
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/js/app.js" defer></script>
+<script src="/static/js/app.js?v={{ asset_version }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

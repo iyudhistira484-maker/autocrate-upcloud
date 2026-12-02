@@ -133,59 +133,84 @@
 </section>
 
 <section class="panel panel-anchor" id="tambah" aria-labelledby="tambah-akun-heading">
-  <h2 id="tambah-akun-heading">Tambah akun</h2>
-  <p class="hint">Token dibuat di UpCloud Hub → API access. Token hanya dikirim sekali dan langsung dienkripsi; nilai lama tidak bisa dilihat lagi.</p>
-  <form method="post" action="/accounts" class="form-grid" novalidate>
+  <div class="panel-head">
+    <h2 id="tambah-akun-heading">Tambah akun</h2>
+    <p class="panel-sub">Token dibuat di UpCloud Hub → API access. Dikirim sekali, langsung dienkripsi, dan tidak bisa dilihat lagi.</p>
+  </div>
+
+  <form method="post" action="/accounts" class="account-form" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-    <div class="field">
-      <label for="acc-label">Nama tampilan</label>
-      <input id="acc-label" name="label" value="{{ form.label or '' }}" maxlength="80" required>
-      <p class="field-hint">Contoh: “Produksi” atau “Lab internal”.</p>
-      {% if errors.label %}<p class="field-error">{{ errors.label }}</p>{% endif %}
-    </div>
+    <fieldset class="form-section">
+      <legend>Identitas</legend>
+      <div class="field-row">
+        <div class="field">
+          <label for="acc-label">Nama tampilan</label>
+          <input id="acc-label" name="label" value="{{ form.label or '' }}" maxlength="80"
+                 placeholder="Produksi" required>
+          <p class="field-hint">Nama yang Anda lihat di dashboard dan bot.</p>
+          {% if errors.label %}<p class="field-error">{{ errors.label }}</p>{% endif %}
+        </div>
 
-    <div class="field">
-      <label for="acc-slug">Slug URL</label>
-      <input id="acc-slug" name="slug" value="{{ form.slug or '' }}" pattern="[a-z0-9][a-z0-9-]{1,30}" required>
-      <p class="field-hint">Dipakai di alamat: <code>/a/&lt;slug&gt;/</code>.</p>
-      {% if errors.slug %}<p class="field-error">{{ errors.slug }}</p>{% endif %}
-    </div>
+        <div class="field">
+          <label for="acc-slug">Slug URL</label>
+          <input id="acc-slug" name="slug" value="{{ form.slug or '' }}"
+                 pattern="[a-z0-9][a-z0-9-]{1,30}" placeholder="utama" required>
+          <p class="field-hint">Huruf kecil, angka, tanda hubung. Contoh tautan: <code>/a/utama/</code>.</p>
+          {% if errors.slug %}<p class="field-error">{{ errors.slug }}</p>{% endif %}
+        </div>
+      </div>
+    </fieldset>
 
-    <div class="field field-wide">
-      <label for="acc-token">Token API</label>
-      <input id="acc-token" name="token" type="password" autocomplete="off" spellcheck="false" required>
-      <p class="field-hint">Tidak akan ditampilkan lagi setelah disimpan.</p>
-      {% if errors.token %}<p class="field-error">{{ errors.token }}</p>{% endif %}
-    </div>
+    <fieldset class="form-section">
+      <legend>Token API</legend>
+      <div class="field">
+        <label for="acc-token">Token dari UpCloud Hub</label>
+        <input id="acc-token" name="token" type="password" autocomplete="off" spellcheck="false"
+               placeholder="ucat_..." required>
+        <p class="field-hint">Disimpan terenkripsi. Tidak akan ditampilkan lagi setelah disimpan.</p>
+        {% if errors.token %}<p class="field-error">{{ errors.token }}</p>{% endif %}
+      </div>
+    </fieldset>
 
-    <div class="field">
-      <label for="acc-max-servers">Maksimal VPS (opsional)</label>
-      <input id="acc-max-servers" name="max_servers" inputmode="numeric" value="{{ form.max_servers or '' }}">
-      <p class="field-hint">Kosongkan untuk mengikuti batas global.</p>
-      {% if errors.max_servers %}<p class="field-error">{{ errors.max_servers }}</p>{% endif %}
-    </div>
+    <fieldset class="form-section">
+      <legend>Batas <span class="optional">opsional</span></legend>
+      <div class="field-row">
+        <div class="field">
+          <label for="acc-max-servers">Maksimal VPS</label>
+          <input id="acc-max-servers" name="max_servers" inputmode="numeric" value="{{ form.max_servers or '' }}" placeholder="5">
+          <p class="field-hint">Kosongkan untuk mengikuti batas global.</p>
+          {% if errors.max_servers %}<p class="field-error">{{ errors.max_servers }}</p>{% endif %}
+        </div>
 
-    <div class="field">
-      <label for="acc-max-cost">Batas biaya bulanan (opsional)</label>
-      <input id="acc-max-cost" name="max_monthly_cost" inputmode="decimal" value="{{ form.max_monthly_cost or '' }}">
-      {% if errors.max_monthly_cost %}<p class="field-error">{{ errors.max_monthly_cost }}</p>{% endif %}
-    </div>
+        <div class="field">
+          <label for="acc-max-cost">Batas biaya bulanan</label>
+          <input id="acc-max-cost" name="max_monthly_cost" inputmode="decimal" value="{{ form.max_monthly_cost or '' }}" placeholder="50">
+          <p class="field-hint">Dalam mata uang akun UpCloud.</p>
+          {% if errors.max_monthly_cost %}<p class="field-error">{{ errors.max_monthly_cost }}</p>{% endif %}
+        </div>
+      </div>
 
-    <div class="field">
-      <label for="acc-min-credits">Ambang minimum saldo (opsional)</label>
-      <input id="acc-min-credits" name="min_credits_required" inputmode="decimal" value="{{ form.min_credits_required or '' }}">
-      <p class="field-hint">Hanya dipakai sebagai syarat; nominal saldo tidak ditampilkan di UI.</p>
-      {% if errors.min_credits_required %}<p class="field-error">{{ errors.min_credits_required }}</p>{% endif %}
-    </div>
+      <div class="field">
+        <label for="acc-min-credits">Ambang minimum saldo</label>
+        <input id="acc-min-credits" name="min_credits_required" inputmode="decimal"
+               value="{{ form.min_credits_required or '' }}" placeholder="Kosongkan bila tidak perlu">
+        <p class="field-hint">Hanya syarat sebelum membuat VPS; nominal saldo tidak ditampilkan.</p>
+        {% if errors.min_credits_required %}<p class="field-error">{{ errors.min_credits_required }}</p>{% endif %}
+      </div>
+    </fieldset>
 
-    <div class="field">
-      <label class="check"><input type="checkbox" name="is_default" {% if form.is_default %}checked{% endif %}> Jadikan akun bawaan</label>
-      <label class="check"><input type="checkbox" name="is_active" checked> Aktif</label>
-    </div>
+    <fieldset class="form-section">
+      <legend>Status</legend>
+      <div class="check-row">
+        <label class="check"><input type="checkbox" name="is_default" {% if form.is_default %}checked{% endif %}> <span>Jadikan akun bawaan</span></label>
+        <label class="check"><input type="checkbox" name="is_active" checked> <span>Aktif</span></label>
+      </div>
+    </fieldset>
 
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">Tambah akun</button>
+      <a class="btn btn-quiet" href="/accounts">Batal</a>
     </div>
   </form>
 </section>
