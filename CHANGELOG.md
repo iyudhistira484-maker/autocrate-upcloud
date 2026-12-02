@@ -210,6 +210,39 @@ cache — semuanya sudah diperbaiki.
   kolom lebih lebar, placeholder contoh, tombol Batal, dan satu kolom penuh di
   layar sempit.
 
+## [1.2.2] — 2026-12-02
+
+Formulir "Tambah akun" dirapikan sampai layak dipakai sehari-hari. Akar
+masalahnya bukan selera, tetapi **tiga kelas CSS yang tidak punya aturan**.
+
+### Diperbaiki
+
+- **`.field-hint`, `.field-error`, dan `.check` tidak punya satu pun aturan
+  CSS**, dan kolom isian tidak memakai kelas `.input`. Akibatnya label,
+  petunjuk, dan isi kolom tampil berukuran sama dan berdesakan — formulir
+  terlihat seperti dokumen polos, bukan panel. Kini: label tebal,
+  petunjuk 12px berwarna redup, galat merah, kolom dengan tinggi/border/fokus
+  baku, serta placeholder abu-abu.
+- **Label checkbox tampil biru bergaris bawah** karena mewarisi gaya tautan.
+  Sekarang kotak centang berbentuk kartu pilihan dengan latar aksen saat aktif.
+- **Formulir berada di bawah tabel kosong**, padahal itu satu-satunya aksi yang
+  berguna saat belum ada akun. Kini formulir tampil lebih dulu, lalu daftar.
+
+### Ditambahkan
+
+- Tombol **Tampilkan / Sembunyikan** pada kolom token (progresif: tanpa JS
+  kolom tetap tersembunyi), dengan ikon mata dan `aria-pressed`.
+- Judul panel dengan penjelasan bertumpuk + tautan langsung ke
+  UpCloud Hub → API access.
+
+### Tes
+
+- `tests/web/test_form_gaya.py` (4 tes): memastikan setiap kelas yang dipakai
+  template punya aturan CSS, setiap kolom memakai `.input`, label checkbox tidak
+  mewarisi warna tautan, dan formulir berada di atas daftar. **Keempatnya gagal
+  pada kode sebelum perbaikan ini.**
+- **599 passed, 1 skipped**, ruff bersih.
+
 ## [1.0.0] — 2026-12-02
 
 Rilis pertama yang dinyatakan stabil. Satu image untuk dashboard web + bot
