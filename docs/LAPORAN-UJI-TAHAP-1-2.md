@@ -22,9 +22,10 @@ permintaan HTTP nyata, lalu ditutup dengan tes regresi.
 | Rute diperiksa | 51 rute (26 berprefiks akun, 24 legacy, `/healthz`, `/readyz`) |
 
 Kesimpulan: seluruh permukaan Tahap 1–2 sudah diuji — halaman, aksi tulis,
-pipeline/job, migrasi, CLI, webhook, dan perilaku salah pakai. Yang tersisa
-bukan bug, melainkan **satu keputusan produk** (lihat §5) dan pekerjaan Tahap 3
-yang memang belum diminta.
+pipeline/job, migrasi, CLI, webhook, dan perilaku salah pakai. Yang tersisa saat
+laporan ini ditulis bukan bug, melainkan **satu keputusan produk** (lihat §5,
+sudah diputuskan) dan tahap lanjutan yang belum diminta (kini sudah selesai —
+lihat `docs/MULTI-ACCOUNT-PLAN.md` §9–§11).
 
 ---
 
@@ -184,11 +185,16 @@ menolak pembuatan dengan `SERVER_CORE_LIMIT_REACHED` / `SERVER_MEMORY_LIMIT_REAC
 Precheck tetap berjalan di dalam job dan pesan galat UpCloud diteruskan ke
 pengguna, jadi kegagalan seperti itu terlihat jelas, bukan senyap.
 
-## 6. Sisa pekerjaan (memang Tahap 3, belum diminta)
+## 6. Sisa pekerjaan saat laporan ini ditulis — sekarang sudah selesai
 
-- Pemilih akun + `account_id` di bot Telegram (bot masih memakai akun bawaan).
-- Halaman Log lintas akun.
-- Panduan upgrade untuk instalasi yang sudah berjalan.
+Ketiga butir di bawah dulu tercatat sebagai pekerjaan berikutnya. Semuanya sudah
+dikerjakan dan ada di `main`; bagian ini dipertahankan sebagai riwayat.
+
+- ~~Pemilih akun + `account_id` di bot Telegram~~ → Tahap 4
+  (`docs/MULTI-ACCOUNT-PLAN.md` §9, PR #5).
+- ~~Halaman Log lintas akun~~ → Tahap 5 (`docs/MULTI-ACCOUNT-PLAN.md` §10, PR #6).
+- ~~Panduan upgrade untuk instalasi yang sudah berjalan~~ → Tahap 6
+  (`docs/UPGRADE-MULTI-AKUN.md`, PR #6).
 
 ---
 
