@@ -34,6 +34,7 @@ from app.core.errors import (
     DuplicateRequestError,
     InsufficientCreditsError,
     QuotaExceededError,
+    UpCloudForbiddenError,
     UpCloudNotFoundError,
     ValidationError,
 )
@@ -63,7 +64,7 @@ async def _mulai_wizard(
     """Langkah pertama wizard, dipakai perintah /create dan tombol menu."""
     await state.clear()
     try:
-        zones = await service.zona_boleh_dipakai()
+        zones = await service.zona_terverifikasi()
         plans = [plan for plan in await service.list_plans() if plan.current_offering]
     except AppError as error:
         await _kirim(edit, message, texts.error_message(error.message, error.detail), None)
@@ -117,7 +118,7 @@ async def cb_create(callback: CallbackQuery, state: FSMContext, service: UpCloud
 @router.callback_query(CreateFlow.zone, F.data.startswith("act:zonepage:"))
 async def cb_zone_page(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
     page = int(callback.data.rsplit(":", 1)[1])
-    zones = await service.zona_boleh_dipakai()
+    zones = await service.zona_terverifikasi()
     await state.update_data(page=page)
     await safe_answer(callback)
     await edit_or_send(callback, texts.zones_menu(), keyboards.zones(zones, page=page, per_page=PER_PAGE))
@@ -126,7 +127,7 @@ async def cb_zone_page(callback: CallbackQuery, state: FSMContext, service: UpCl
 @router.callback_query(CreateFlow.zone, F.data.startswith("act:zone:"))
 async def cb_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
     zone_id = callback.data.split(":", 2)[2]
-    public_zones = {zone.id for zone in await service.zona_boleh_dipakai()}
+    public_zones = {zone.id for zone in await service.zona_terverifikasi()}
     if zone_id not in public_zones:
         await safe_answer(callback, "Zone tidak tersedia", alert=True)
         return
@@ -246,7 +247,7 @@ def cari_plan(plans: list[Plan], kuery: str) -> list[Plan]:
 
 @router.callback_query(CreateFlow.plan, F.data.startswith("act:back:zone"))
 async def cb_back_zone(callback: CallbackQuery, state: FSMContext, service: UpCloudService) -> None:
-    zones = await service.zona_boleh_dipakai()
+    zones = await service.zona_terverifikasi()
     data = await state.get_data()
     page = int(data.get("page", 0) or 0)
     await state.set_state(CreateFlow.zone)
@@ -615,6 +616,12 @@ async def _run_creation(
             actor=actor, spec=spec, key=key, error=error, account_id=account_id,
         )
         return
+    except UpCloudForbiddenError as error:
+        await _gagal_zona(
+            progress_message=progress_message, state=state, service=service, db=db,
+            actor=actor, spec=spec, key=key, error=error, account_id=account_id,
+        )
+        return
     except UpCloudNotFoundError as error:
         await _gagal_404(
             progress_message=progress_message, state=state, service=service, db=db,
@@ -716,6 +723,49 @@ async def _gagal_dengan_daftar(
     except AppError:
         pass
     await _finish_progress(progress_message, teks)
+    await _finish_key(db, key, "failed", account_id=account_id)
+    await _log(
+        db, actor, "create_server", "failed", spec.hostname, error.message, service,
+        account_id=account_id,
+    )
+    await state.clear()
+
+
+async def _gagal_zona(
+    *,
+    progress_message,
+    state: FSMContext,
+    service: UpCloudService,
+    db: Database,
+    actor: Actor,
+    spec: ServerSpec,
+    key: str,
+    error: AppError,
+    account_id: int | None = None,
+) -> None:
+    """Zone ditolak untuk akun ini: catat, lalu tawarkan pilih zone lagi.
+
+    Membiarkan pengguna mengulang dengan zone yang sama hanya mengulang
+    kegagalan yang sama.
+    """
+    teks = texts.error_message(error.message, error.detail)
+    if getattr(error, "error_code", None) in {"ZONE_FORBIDDEN_IN_TRIAL", "ZONE_FORBIDDEN"}:
+        await service.catat_zona_ditolak(spec.zone)
+        await state.set_state(CreateFlow.zone)
+        await _finish_progress(progress_message, teks)
+        if progress_message is not None:
+            try:
+                await progress_message.bot.send_message(
+                    progress_message.chat.id,
+                    texts.zones_menu(),
+                    reply_markup=keyboards.zones(
+                        await service.zona_terverifikasi(), page=0, per_page=PER_PAGE
+                    ),
+                )
+            except Exception:  # pragma: no cover - tambahan bersifat best-effort
+                pass
+    else:
+        await _finish_progress(progress_message, teks)
     await _finish_key(db, key, "failed", account_id=account_id)
     await _log(
         db, actor, "create_server", "failed", spec.hostname, error.message, service,

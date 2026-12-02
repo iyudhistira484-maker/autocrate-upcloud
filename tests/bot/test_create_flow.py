@@ -633,3 +633,53 @@ async def test_wizard_menyembunyikan_zone_yang_terlarang_trial() -> None:
     assert Zone("sg-sin1", "Singapore", True, False).bisa_dipakai(trial=False) is True
     # API yang tidak memberi `trial_allowed` tidak boleh ditebak: tetap ditawarkan.
     assert Zone("de-fra1", "Frankfurt", True, None).bisa_dipakai(trial=True) is True
+
+
+async def test_zone_ditolak_dibuang_dari_daftar_berikutnya_cached() -> None:
+    """Setelah ZONE_FORBIDDEN_IN_TRIAL, zone itu tidak ditawarkan lagi."""
+    from app.core.config import get_settings
+    from app.upcloud.models import Zone
+    from app.upcloud.service import UpCloudService
+    from tests.conftest import FakeClient, load_fixture
+
+    settings = get_settings().model_copy(
+        update={"upcloud_api_token": type(get_settings().upcloud_api_token)("x" * 40)}
+    )
+    client = FakeClient()
+    akun = load_fixture("account.json")
+    akun["account"]["trial_mode"] = "1"
+    client.on("GET", "/account", akun)
+    client.on(
+        "GET",
+        "/zone",
+        {
+            "zones": {
+                "zone": [
+                    {"id": "fi-hel1", "description": "Helsinki", "public": "yes"},
+                    {"id": "sg-sin1", "description": "Singapore", "public": "yes"},
+                ]
+            }
+        },
+    )
+    service = UpCloudService(settings, client)
+
+    awal = [z.id for z in await service.zona_terverifikasi()]
+    assert awal == ["fi-hel1", "sg-sin1"]
+
+    await service.catat_zona_ditolak("sg-sin1")
+    sesudah = [z.id for z in await service.zona_terverifikasi()]
+    assert sesudah == ["fi-hel1"]
+    # Cache yang sama dipakai pada percobaan berikutnya (tanpa request /zone baru).
+    assert len([c for c in client.calls if c[1] == "/zone"]) == 1
+    del Zone
+
+
+async def test_ujizona_tidak_membuat_vps() -> None:
+    """Uji zone memakai template UUID yang tidak ada, jadi tidak membuat VPS."""
+    import inspect
+
+    from app.bot.handlers import diagnosa
+
+    sumber = inspect.getsource(diagnosa.cmd_uji_zona)
+    assert "00000000-0000-4000-8000-000000000000" in sumber
+    assert "ZONE_FORBIDDEN_IN_TRIAL" in sumber

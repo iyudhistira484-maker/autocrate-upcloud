@@ -136,6 +136,10 @@ class ServiceDeps:
     activity_log: Any | None = None
 
 
+def _kunci_zona(mode: str) -> str:
+    return f"zona-ditolak:{mode}"
+
+
 class UpCloudService:
     """Aturan bisnis VPS. Satu instance per proses, dibagikan bot & web."""
 
@@ -173,6 +177,42 @@ class UpCloudService:
         )
         return AccountInfo.from_api(payload)
 
+    async def zona_terverifikasi(self, *, refresh: bool = False) -> list[Zone]:
+        """Zone yang boleh dipakai akun ini, dikurangi zone yang sudah ditolak.
+
+        API tidak selalu memberi tahu batas trial (`trial_allowed` sering tidak
+        ada di respons `/zone`), jadi penolakan nyata dari UpCloud
+        (`ZONE_FORBIDDEN_IN_TRIAL`) dicatat dan zone itu tidak ditawarkan lagi.
+        Catatan disimpan di cache dengan TTL yang sama dengan data referensi.
+        """
+        if refresh:
+            self.cache.invalidate(_kunci_zona(self._mode_akun))
+        dasar = await self.zona_boleh_dipakai(refresh=refresh)
+        ditolak = self.cache.peek(_kunci_zona(self._mode_akun)) or frozenset()
+        if not isinstance(ditolak, (set, frozenset)):
+            ditolak = frozenset()
+        return [zone for zone in dasar if zone.id not in ditolak]
+
+    async def catat_zona_ditolak(self, zone: str | None) -> None:
+        """Buang zone dari daftar "boleh dipakai" setelah UpCloud menolaknya.
+
+        Dipanggil saat pembuatan ditolak `ZONE_FORBIDDEN_IN_TRIAL`, sehingga
+        percobaan berikutnya tidak menawarkan zone yang sama lagi.
+        """
+        if not zone:
+            return
+        kunci = _kunci_zona(self._mode_akun)
+        saat_ini = self.cache.peek(kunci)
+        sisa = set(saat_ini) if isinstance(saat_ini, (set, frozenset)) else set()
+        sisa.add(zone)
+        self.cache.set(kunci, frozenset(sisa))
+        logger.info("zone %s ditandai tidak tersedia untuk akun ini", zone)
+
+    @property
+    def _mode_akun(self) -> str:
+        """Mode akun terakhir yang terbaca; hanya untuk memisahkan kunci cache."""
+        return "trial" if getattr(self, "_trial_terakhir", False) else "normal"
+
     async def zona_boleh_dipakai(self, *, refresh: bool = False) -> list[Zone]:
         """Zone publik yang bisa dipakai akun ini sekarang.
 
@@ -183,6 +223,7 @@ class UpCloudService:
         zona = [z for z in await self.list_zones(refresh=refresh) if z.public]
         try:
             account = await self.get_account(refresh=refresh)
+            self._trial_terakhir = bool(account.trial_mode)
         except UpCloudError:
             return [z for z in zona if z.bisa_dipakai(trial=False)]
         return [z for z in zona if z.bisa_dipakai(trial=account.trial_mode)]

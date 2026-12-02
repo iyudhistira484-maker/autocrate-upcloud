@@ -52,6 +52,16 @@ class TTLCache:
                 self._locks[key] = lock
             return lock
 
+    def peek(self, key: str) -> Any | None:
+        """Nilai tersimpan tanpa memuat ulang dan tanpa memeriksa kedaluwarsa."""
+        entry = self._entries.get(key)
+        return entry.value if entry is not None else None
+
+    def set(self, key: str, value: Any) -> None:
+        """Simpan nilai dengan TTL cache; dipakai untuk memperbarui hasil loader."""
+        now = self._clock()
+        self._entries[key] = CacheEntry(value=value, expires_at=now + self._ttl, stored_at=now)
+
     def invalidate(self, key: str | None = None) -> None:
         if key is None:
             self._entries.clear()

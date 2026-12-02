@@ -105,7 +105,7 @@ async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
                     ", ".join(f"<code>{z}</code>" for z in tanpa_harga),
                     "Jangan pilih zone ini sampai data harga terbaca.",
                 ]
-            boleh = await service.zona_boleh_dipakai()
+            boleh = await service.zona_terverifikasi()
             if boleh:
                 baris += [
                     "",
@@ -115,8 +115,10 @@ async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
             if len(boleh) < len(zona):
                 baris += [
                     "",
-                    f"{len(zona) - len(boleh)} zone lain tersembunyi karena akun "
-                    "trial: UpCloud menjawab ZONE_FORBIDDEN_IN_TRIAL di sana.",
+                    f"{len(zona) - len(boleh)} zone disembunyikan: sudah ditolak "
+                    "UpCloud untuk akun ini, atau ditandai tidak tersedia saat trial.",
+                    "Kirim <code>/ujizona ya</code> untuk membuktikan zone mana "
+                    "yang benar-benar boleh — tanpa membuat VPS.",
                 ]
             templat = await service.list_templates()
             per_zona: dict[str, int] = {}
@@ -129,4 +131,92 @@ async def cmd_diagnosa(message: Message, service: UpCloudService) -> None:
         except AppError:
             pass
 
+    await message.answer("\n".join(baris), disable_web_page_preview=True)
+
+
+@router.message(Command("ujizona"))
+async def cmd_uji_zona(message: Message, service: UpCloudService) -> None:
+    """`/ujizona ya` — buktikan zone mana yang boleh dipakai akun ini.
+
+    Dilakukan dengan mengirim permintaan pembuatan yang **pasti gagal** sesudah
+    pemeriksaan zone: storage-nya sengaja memakai UUID yang tidak ada. Jadi
+    tidak ada VPS yang terbuat, tetapi UpCloud tetap menjawab apakah zone itu
+    diizinkan (403 `ZONE_FORBIDDEN_IN_TRIAL`) atau tidak (404 `STORAGE_NOT_FOUND`).
+    """
+    if "ya" not in (message.text or "").lower():
+        await message.answer(
+            "Perintah ini mengirim satu permintaan uji ke UpCloud **per zone** "
+            "(tanpa membuat VPS) untuk membuktikan zone mana yang diizinkan "
+            "akun trial Anda.\n\nKetik <code>/ujizona ya</code> untuk menjalankan.",
+            disable_web_page_preview=True,
+        )
+        return
+
+    try:
+        zona = [z for z in await service.list_zones() if z.public]
+        plans = [p for p in await service.list_plans() if p.current_offering]
+    except AppError as error:
+        await message.answer(f"Gagal memuat data: {escape(error.message)}")
+        return
+    if not zona or not plans:
+        await message.answer("Zone atau plan tidak tersedia; tidak ada yang bisa diuji.")
+        return
+
+    umum = [p for p in plans if p.family == "general_purpose"] or plans
+    plan = min(umum, key=lambda p: (p.core_number, p.memory_mb))
+    await message.answer(
+        f"Menguji <code>{len(zona)}</code> zone dengan plan "
+        f"<code>{escape(plan.name)}</code>…"
+    )
+
+    boleh: list[str] = []
+    ditolak: list[str] = []
+    tidak_pasti: list[str] = []
+    for zone in zona:
+        try:
+            await service.client.post(
+                "/server",
+                json={
+                    "server": {
+                        "zone": zone.id,
+                        "title": "uji-zone",
+                        "hostname": "uji-zone",
+                        "plan": plan.name,
+                        "storage_devices": {
+                            "storage_device": [
+                                {
+                                    "action": "clone",
+                                    # UUID yang tidak ada: uji tidak boleh
+                                    # benar-benar membuat VPS.
+                                    "storage": "00000000-0000-4000-8000-000000000000",
+                                    "size": 10,
+                                    "tier": "maxiops",
+                                }
+                            ]
+                        },
+                    }
+                },
+            )
+        except UpCloudError as error:
+            kode = error.error_code or ""
+            if kode in {"ZONE_FORBIDDEN_IN_TRIAL", "ZONE_FORBIDDEN", "ZONE_FORBIDDEN_IN_TRIAL_MODE"}:
+                ditolak.append(zone.id)
+            elif kode.startswith("STORAGE"):
+                # Zone lolos pemeriksaan izin; yang gagal hanya storage uji.
+                boleh.append(zone.id)
+            else:
+                tidak_pasti.append(f"{zone.id} ({kode or error.message})")
+        except AppError as error:
+            tidak_pasti.append(f"{zone.id} ({error.message})")
+
+    baris = ["<b>Hasil uji zone</b>", ""]
+    if boleh:
+        baris += ["<b>Boleh dipakai</b>", ", ".join(f"<code>{z}</code>" for z in boleh), ""]
+    if ditolak:
+        baris += ["<b>Ditolak untuk akun ini</b>", ", ".join(f"<code>{z}</code>" for z in ditolak), ""]
+        for z in ditolak:
+            await service.catat_zona_ditolak(z)
+    if tidak_pasti:
+        baris += ["<b>Tidak bisa disimpulkan</b>", ", ".join(escape(t) for t in tidak_pasti), ""]
+    baris.append("Tidak ada VPS yang dibuat oleh uji ini.")
     await message.answer("\n".join(baris), disable_web_page_preview=True)
