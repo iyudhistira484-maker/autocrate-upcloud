@@ -344,3 +344,157 @@ async def test_template_disaring_per_zona(harness) -> None:
         assert semua[uuid] in (None, "fi-hel1"), (
             f"template {uuid} dari zona {semua[uuid]} ditawarkan untuk fi-hel1"
         )
+
+
+# ---------------------------------------------------------------------------
+# VPS yang sudah tercipta tidak boleh dilaporkan "Tidak berhasil"
+# ---------------------------------------------------------------------------
+def _nyata(harness):
+    """Harness dengan DRY_RUN mati agar jalur nyata yang diuji."""
+    from tests.bot.harness import BotHarness
+
+    instance = BotHarness(
+        harness.settings.model_copy(update={"dry_run": False}),
+        harness.service,
+        harness.db,
+    )
+    instance.service.settings = instance.settings
+    instance.service.dry_run = False
+    return instance
+
+
+async def test_vps_yang_sudah_jadi_tidak_dilaporkan_gagal(harness) -> None:
+    """Bila polling status 404 padahal VPS sudah tercipta, jangan bilang gagal.
+
+    Pesan lama menyuruh pengguna mengulang pembuatan — hasilnya dua VPS dan
+    tagihan dua kali.
+    """
+    from app.core.errors import UpCloudNotFoundError
+    from app.upcloud.models import ServerDetail
+
+    h = _nyata(harness)
+    dibuat = {
+        "server": {
+            "uuid": "00aaaaaa-1111-4222-8333-444455556666",
+            "title": "uji-jadi",
+            "hostname": "uji-jadi.example.com",
+            "zone": "fi-hel1",
+            "plan": "1xCPU-1GB",
+            "state": "started",
+            "core_number": "1",
+            "memory_amount": "1024",
+            "ip_addresses": {
+                "ip_address": [
+                    {"access": "public", "family": "IPv4", "address": "203.0.113.55"}
+                ]
+            },
+            "storage_devices": {
+                "storage_device": [{"storage_size": 25, "type": "disk", "storage_title": "OS"}]
+            },
+        }
+    }
+    h.service.client.on("POST", "/server", dibuat)
+
+    # Polling status selalu 404 selama masa tunggu (propagasi macet), padahal
+    # VPS-nya bisa dibaca lewat get_server.
+    async def poll_detail(_uuid):
+        raise UpCloudNotFoundError(status_code=404, error_code="SERVER_NOT_FOUND")
+
+    async def get_server(_uuid):
+        return ServerDetail.from_api(dibuat)
+
+    h.service.settings = h.service.settings.model_copy(
+        update={"server_state_timeout_seconds": 0.05}
+    )
+    h.service._poll_detail = poll_detail  # type: ignore[assignment]
+    h.service.get_server = get_server  # type: ignore[assignment]
+
+    await walk_to_summary(h)
+    await h.click("act:create:confirm")
+
+    teks = h.all_text()
+    assert "Tidak berhasil" not in teks
+    assert "sudah jadi" in teks.lower()
+    assert dibuat["server"]["uuid"][:8] in teks
+    assert "203.0.113.55" in teks
+
+
+async def test_polling_404_ditoleransi_sampai_batas_waktu() -> None:
+    """404 saat polling bukan alasan langsung menyerah."""
+    from app.core.errors import UpCloudNotFoundError
+    from app.upcloud.service import UpCloudService
+    from tests.conftest import FakeClient, load_fixture
+
+    from app.core.config import get_settings
+
+    settings = get_settings().model_copy(
+        update={"upcloud_api_token": type(get_settings().upcloud_api_token)("x" * 40)}
+    )
+    client = FakeClient()
+    svc = UpCloudService(settings, client)
+    panggilan = {"n": 0}
+
+    async def detail(_uuid):
+        panggilan["n"] += 1
+        if panggilan["n"] <= 2:
+            raise UpCloudNotFoundError(status_code=404, error_code="SERVER_NOT_FOUND")
+        server = load_fixture("servers.json")["servers"]["server"][0]
+        from app.upcloud.models import ServerDetail
+        return ServerDetail.from_api({"server": {**server, "state": "started"}})
+
+    svc._poll_detail = detail  # type: ignore[assignment]
+    hasil = await svc.wait_for_state("apa-saja", "started", timeout_seconds=5, interval=0)
+    assert hasil.state == "started"
+    assert panggilan["n"] == 3
+
+
+async def test_404_menyebut_objek_yang_hilang() -> None:
+    """404 tidak boleh lagi berbunyi "kemungkinan sudah dihapus" untuk semua hal."""
+    from app.core.errors import error_from_response
+
+    vps = error_from_response(404, {"error": {"error_code": "SERVER_NOT_FOUND"}})
+    assert "VPS" in vps.message
+    assert "sudah dihapus" not in vps.detail
+    assert "/list" in vps.detail
+
+    storage = error_from_response(404, {"error": {"error_code": "STORAGE_NOT_FOUND"}})
+    assert "storage" in storage.message.lower()
+    assert "template" in storage.detail.lower()
+
+
+async def test_kuota_ditolak_menyebut_angka(harness) -> None:
+    """Penolakan kuota menyebut jumlah VPS dan batasnya, bukan "muat ulang"."""
+    from app.core.errors import QuotaExceededError
+
+    h = _nyata(harness)
+    h.service.client.fail(
+        "POST", "/server", QuotaExceededError("Kuota VPS habis.", detail="Tidak ada VPS baru.")
+    )
+    await walk_to_summary(h)
+    await h.click("act:create:confirm")
+
+    teks = h.all_text()
+    assert "Kuota VPS habis" in teks
+    assert "Keadaan sekarang" in teks
+    assert "VPS aktif" in teks and "dari batas" in teks
+    assert "Muat ulang daftar VPS" not in teks
+
+
+async def test_diagnosa_melaporkan_zone_tanpa_harga(harness) -> None:
+    """`/diagnosa` menunjuk zone yang tidak punya data harga."""
+    await harness.send("/diagnosa")
+    teks = harness.all_text()
+    assert "Diagnosa UpCloud" in teks
+    assert "Zone publik" in teks
+    assert "Template OS" in teks
+    assert "data harga" in teks.lower()
+
+
+def test_pesan_404_lama_sudah_tidak_dipakai() -> None:
+    """Kunci regresi: tidak ada 404 yang masih berbunyi "kemungkinan sudah dihapus"."""
+    import inspect
+
+    from app.core import errors
+
+    sumber = inspect.getsource(errors)
+    assert "Kemungkinan sudah dihapus. Muat ulang daftar VPS." not in sumber

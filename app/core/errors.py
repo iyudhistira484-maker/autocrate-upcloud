@@ -118,17 +118,25 @@ class UpCloudNotFoundError(UpCloudError):
         *,
         status_code: int | None = 404,
         error_code: str | None = None,
+        objek: str | None = None,
         langkah: str | None = None,
         konteks: str | None = None,
         petunjuk: str | None = None,
     ) -> None:
         """Pesan menyesuaikan konteks.
 
-        Saat **membuat** server, 404 bukan berarti "sudah dihapus" — penyebab
-        nyatanya template/zona yang tidak cocok. Pesan lama membuat pengguna
-        mencari-cari server yang tidak pernah ada.
+        Dua bentuk:
+        - `objek=...` → ada yang tidak ditemukan (sebut apa: VPS, storage,
+          template, zone).
+        - `langkah=...` → UpCloud menolak sebuah **aksi** (mis. membuat server).
+
+        Pesan lama ("kemungkinan sudah dihapus") dipakai untuk keduanya dan
+        menyesatkan saat pengguna sedang *membuat* VPS.
         """
-        if langkah:
+        if objek:
+            pesan = f"UpCloud tidak menemukan {objek} (404)."
+            detail = petunjuk or "Muat ulang data dari UpCloud lalu ulangi."
+        elif langkah:
             pesan = f"UpCloud menolak saat {langkah} (404)."
             bagian = [
                 f"Yang dikirim: {konteks}." if konteks else "",
@@ -136,8 +144,8 @@ class UpCloudNotFoundError(UpCloudError):
             ]
             detail = " ".join(b for b in bagian if b)
         else:
-            pesan = "Sumber daya tidak ditemukan di UpCloud."
-            detail = "Kemungkinan sudah dihapus. Muat ulang daftar VPS."
+            pesan = "UpCloud menolak permintaan ini (404)."
+            detail = petunjuk or "Muat ulang data dari UpCloud, lalu ulangi."
         super().__init__(pesan, status_code=status_code, error_code=error_code, detail=detail)
 
 
@@ -267,6 +275,39 @@ _BAD_REQUEST_CODES = {
 }
 
 
+_NAMA_OBJEK_404 = {
+    "SERVER_NOT_FOUND": "VPS",
+    "STORAGE_NOT_FOUND": "storage/template",
+    "ZONE_NOT_FOUND": "zone",
+    "ZONE_DOES_NOT_EXIST": "zone",
+    "HOST_NOT_FOUND": "host",
+    "IP_ADDRESS_NOT_FOUND": "alamat IP",
+    "TAG_NOT_FOUND": "tag",
+    "RESOURCE_NOT_FOUND": "sumber daya",
+}
+
+
+_PETUNJUK_404 = {
+    "SERVER_NOT_FOUND": (
+        "VPS ini sudah tidak ada. Muat ulang daftar dari /list — data lama "
+        "bisa tertinggal setelah VPS dihapus dari hub.upcloud.com."
+    ),
+    "STORAGE_NOT_FOUND": (
+        "Storage atau template OS tidak ada. Bisa jadi template sudah ditarik "
+        "UpCloud, atau VPS-nya dibuat di zona lain. Pilih ulang template OS."
+    ),
+    "ZONE_NOT_FOUND": "Zone ini tidak tersedia lagi. Pilih zone lain.",
+    "ZONE_DOES_NOT_EXIST": "Zone ini tidak tersedia lagi. Pilih zone lain.",
+}
+
+
+def _objek_404(error_code: str | None) -> str | None:
+    """Nama objek yang tidak ditemukan, dari kode galat UpCloud."""
+    if not error_code:
+        return None
+    return _NAMA_OBJEK_404.get(error_code, error_code)
+
+
 def error_from_response(status_code: int, payload: Any) -> UpCloudError:
     """Terjemahkan respons error UpCloud HTTP menjadi UpCloudError.
 
@@ -296,7 +337,17 @@ def error_from_response(status_code: int, payload: Any) -> UpCloudError:
     if status_code == 403:
         return UpCloudForbiddenError(status_code=status_code, error_code=error_code)
     if status_code == 404:
-        return UpCloudNotFoundError(status_code=status_code, error_code=error_code)
+        # `error_code` adalah informasi paling berguna: SERVER_NOT_FOUND vs
+        # STORAGE_NOT_FOUND vs ZONE_NOT_FOUND. Tanpa ini pengguna hanya melihat
+        # "kemungkinan sudah dihapus" untuk semua kasus.
+        return UpCloudNotFoundError(
+            status_code=status_code,
+            error_code=error_code,
+            objek=_objek_404(error_code),
+            petunjuk=_PETUNJUK_404.get(
+                error_code or "", "Muat ulang data dari UpCloud, lalu ulangi."
+            ),
+        )
     if status_code == 429:
         return UpCloudRateLimitError(status_code=status_code, error_code=error_code, detail=safe_detail)
     if (error_code or "") in _CONFLICT_CODES:

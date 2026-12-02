@@ -34,6 +34,7 @@ from app.core.errors import (
     DuplicateRequestError,
     InsufficientCreditsError,
     QuotaExceededError,
+    UpCloudNotFoundError,
     ValidationError,
 )
 from app.core.formatting import format_currency
@@ -532,6 +533,7 @@ async def _run_creation(
             except Exception:  # pragma: no cover
                 pass
 
+    result = None
     try:
         result = await service.create_server(spec, actor, idempotency_key=key)
         # Username login diambil dari template agar tidak menebak.
@@ -543,16 +545,20 @@ async def _run_creation(
             on_progress=on_progress,
             timeout_seconds=float(service.settings.server_state_timeout_seconds),
         )
-    except DuplicateRequestError as error:
-        await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
-        await _finish_key(db, key, "failed", account_id=account_id)
-        await _log(
-            db, actor, "create_server", "failed", spec.hostname, error.message, service,
+    except (QuotaExceededError, InsufficientCreditsError) as error:
+        await _gagal_dengan_daftar(
+            progress_message=progress_message, state=state, service=service, db=db,
+            actor=actor, spec=spec, key=key, error=error, account_id=account_id,
+        )
+        return
+    except UpCloudNotFoundError as error:
+        await _gagal_404(
+            progress_message=progress_message, state=state, service=service, db=db,
+            actor=actor, spec=spec, key=key, error=error, result=result,
             account_id=account_id,
         )
-        await state.clear()
         return
-    except (QuotaExceededError, InsufficientCreditsError) as error:
+    except DuplicateRequestError as error:
         await _finish_progress(progress_message, texts.error_message(error.message, error.detail))
         await _finish_key(db, key, "failed", account_id=account_id)
         await _log(
@@ -618,6 +624,84 @@ async def _run_creation(
         progress_message,
         texts.login_instructions(server, username=username, password=result.one_time_password),
         markup=keyboards.after_login(),
+    )
+    await state.clear()
+
+
+async def _gagal_dengan_daftar(
+    *,
+    progress_message,
+    state: FSMContext,
+    service: UpCloudService,
+    db: Database,
+    actor: Actor,
+    spec: ServerSpec,
+    key: str,
+    error: AppError,
+    account_id: int | None = None,
+) -> None:
+    """Gagal karena kuota: tampilkan pesannya **dan** keadaan terkini.
+
+    Menyuruh "muat ulang daftar" tanpa menyebut angka hanya membuat pengguna
+    menebak. Angka diambil ulang dari UpCloud saat itu juga.
+    """
+    teks = texts.error_message(error.message, error.detail)
+    try:
+        precheck = await service.check_can_create(spec)
+        teks = f"{teks}\n\n{texts.precheck_ringkas(precheck)}"
+    except AppError:
+        pass
+    await _finish_progress(progress_message, teks)
+    await _finish_key(db, key, "failed", account_id=account_id)
+    await _log(
+        db, actor, "create_server", "failed", spec.hostname, error.message, service,
+        account_id=account_id,
+    )
+    await state.clear()
+
+
+async def _gagal_404(
+    *,
+    progress_message,
+    state: FSMContext,
+    service: UpCloudService,
+    db: Database,
+    actor: Actor,
+    spec: ServerSpec,
+    key: str,
+    error: AppError,
+    result,
+    account_id: int | None = None,
+) -> None:
+    """404 saat membuat server: cari tahu apakah VPS-nya sebenarnya jadi.
+
+    Kegagalan membaca status sesaat **bukan** kegagalan pembuatan. Bila VPS
+    ternyata ada, pengguna harus tahu — bukan disuruh mencoba lagi dan
+    berakhir dengan dua VPS.
+    """
+    teks = texts.error_message(error.message, error.detail)
+    if result is not None and getattr(result, "server", None) is not None:
+        dibuat = result.server
+        ada = None
+        try:
+            ada = await service.get_server(dibuat.uuid)
+        except AppError:
+            ada = None
+        if ada is not None:
+            teks = texts.server_sudah_jadi(ada, spec)
+            await _finish_key(db, key, "done", ada.uuid, account_id)
+            await _log(
+                db, actor, "create_server", "ok", spec.hostname, ada.uuid, service,
+                target_id=ada.uuid, account_id=account_id,
+            )
+            await _finish_progress(progress_message, teks, markup=keyboards.after_login())
+            await state.clear()
+            return
+    await _finish_progress(progress_message, teks)
+    await _finish_key(db, key, "failed", account_id=account_id)
+    await _log(
+        db, actor, "create_server", "failed", spec.hostname, error.message, service,
+        account_id=account_id,
     )
     await state.clear()
 
