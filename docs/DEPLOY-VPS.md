@@ -128,8 +128,19 @@ lewati tunnel dan pakai cara 3b.
 **Cara 3b — buka port 8000 ke jaringan.**
 
 ```bash
-sed -i 's|"127.0.0.1:8000:8000"|"8000:8000"|' docker-compose.yml
+cp docker-compose.override.example.yml docker-compose.override.yml
+docker compose up -d
 ```
+
+**Jangan menyunting `docker-compose.yml` langsung.** Berkas itu dilacak git:
+suntingan Anda akan hilang pada `git pull` berikutnya, dan `git pull` bahkan
+menolaknya dengan `error: Your local changes would be overwritten`. Compose
+membaca `docker-compose.override.yml` secara otomatis, dan berkas itu sudah
+diabaikan git. Isinya memang hanya mengganti port — sisa setelan tetap dari
+`docker-compose.yml`.
+
+Bila ingin membatasi hanya ke IP tertentu, port di override bisa ditulis
+`"IP_ANDA:8000:8000"`, tapi tetap batasi juga lewat firewall (lihat bawah).
 
 Lalu buka port itu di **semua lapisan firewall** yang ada. Banyak image cloud
 memasang aturan `iptables` bawaan yang bisa **menolak lebih dulu**, sehingga
@@ -345,6 +356,18 @@ curl -sS http://127.0.0.1:8000/healthz     # harus "dry_run": false
 ```
 
 Bila `dry_run` masih `true`, pakai `docker compose up -d --force-recreate`.
+
+**Bot punya `DRY_RUN` sendiri.** Bot adalah service terpisah dan menyimpan
+nilai itu saat ia mulai; membuat ulang web tidak mengubah bot. Kalau Anda
+memakai polling, wajib:
+
+```bash
+docker compose --profile bot up -d --force-recreate
+docker compose logs --tail=5 bot | grep DRY_RUN    # harus DRY_RUN=False
+```
+
+Kalau lupa, web sudah sungguhan sementara bot masih pura-pura — dan itu sulit
+disadari karena keduanya tampak normal.
 
 Mulai dari membuat **satu** VPS kecil, lalu hapus. Baru setelah itu dipakai
 sehari-hari.
