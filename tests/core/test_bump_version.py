@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 
 import pytest
 
@@ -39,6 +40,27 @@ def test_tulis_versi_menyinkronkan_pyproject_dan_cadangan(tmp_path: pathlib.Path
     assert 'name = "x"' in pyproject.read_text(encoding="utf-8")
 
 
+def test_tulis_versi_ikut_menyinkronkan_dockerfile(tmp_path: pathlib.Path) -> None:
+    """Regresi: `ARG APP_VERSION` tertinggal 1.0.0 sehingga container
+    melaporkan versi salah (v1.1.2 tampil sebagai 1.0.0)."""
+    pyproject = tmp_path / "pyproject.toml"
+    fallback = tmp_path / "__init__.py"
+    dockerfile = tmp_path / "Dockerfile"
+    pyproject.write_text('[project]\nname = "x"\nversion = "1.0.0"\n', encoding="utf-8")
+    fallback.write_text('FALLBACK_VERSION = "1.0.0"\n', encoding="utf-8")
+    dockerfile.write_text(
+        "FROM python:3.12-slim\nARG APP_VERSION=1.0.0\nENV APP_VERSION=${APP_VERSION}\n",
+        encoding="utf-8",
+    )
+
+    bump_version.tulis_versi("1.1.0", pyproject, fallback, dockerfile)
+
+    isi = dockerfile.read_text(encoding="utf-8")
+    assert "ARG APP_VERSION=1.1.0" in isi
+    # `ENV APP_VERSION=${APP_VERSION}` tidak boleh tersentuh
+    assert "ENV APP_VERSION=${APP_VERSION}" in isi
+
+
 def test_changelog_disispkan_di_atas_dan_idempoten(tmp_path: pathlib.Path) -> None:
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text(
@@ -60,3 +82,11 @@ def test_versi_repo_saat_ini_konsisten() -> None:
     from app import FALLBACK_VERSION
 
     assert bump_version.baca_versi() == FALLBACK_VERSION
+
+
+def test_dockerfile_memakai_versi_pyproject() -> None:
+    """Penjaga: build lokal dari repo wajib melaporkan versi yang benar."""
+    isi = (pathlib.Path(bump_version.__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    m = re.search(r"^ARG APP_VERSION=(\S+)$", isi, re.M)
+    assert m, "ARG APP_VERSION tidak ditemukan di Dockerfile"
+    assert m.group(1) == bump_version.baca_versi()

@@ -4,6 +4,12 @@ Versi hidup di `pyproject.toml` (dibaca `app/__init__.py`). Skrip ini mengubah
 angka itu **dan** menambahkan bagian baru di `CHANGELOG.md`, karena rilis
 ditolak workflow bila CHANGELOG tidak punya bagian untuk versi yang di-tag.
 
+Tiga tempat dijaga tetap sama: `pyproject.toml`, `FALLBACK_VERSION` di
+`app/__init__.py`, dan `ARG APP_VERSION` di `Dockerfile`. Yang terakhir penting
+karena di dalam image paket tidak terpasang sebagai distribusi — tanpa
+sinkronisasi ini `python -m app.core.cli version` di container melaporkan angka
+lama (pernah terjadi: v1.1.2 tampil sebagai 1.0.0).
+
     python -m scripts.bump_version patch    # 1.0.0 -> 1.0.1
     python -m scripts.bump_version minor    # 1.0.0 -> 1.1.0
     python -m scripts.bump_version major    # 1.0.0 -> 2.0.0
@@ -53,7 +59,8 @@ def hitung(sekarang: str, perintah: str) -> str:
 
 
 def tulis_versi(baru: str, pyproject: pathlib.Path = PYPROJECT,
-                fallback: pathlib.Path = FALLBACK) -> None:
+                fallback: pathlib.Path = FALLBACK,
+                dockerfile: pathlib.Path | None = None) -> None:
     isi = pyproject.read_text(encoding="utf-8")
     isi = re.sub(r'^version\s*=\s*"[^"]+"', f'version = "{baru}"', isi, count=1, flags=re.M)
     pyproject.write_text(isi, encoding="utf-8")
@@ -64,6 +71,21 @@ def tulis_versi(baru: str, pyproject: pathlib.Path = PYPROJECT,
         cadangan, count=1, flags=re.M,
     )
     fallback.write_text(cadangan, encoding="utf-8")
+
+    # Dockerfile: `ARG APP_VERSION=<versi>` dipakai sebagai default build lokal.
+    # Default-nya mengikuti folder pyproject (bukan konstanta global) supaya
+    # pemanggilan dengan pyproject sementara tidak menulis ke Dockerfile repo.
+    if dockerfile is None:
+        dockerfile = pyproject.parent / "Dockerfile"
+    if dockerfile.exists():
+        df = dockerfile.read_text(encoding="utf-8")
+        df_baru = re.sub(
+            r"^ARG APP_VERSION=.*$", f"ARG APP_VERSION={baru}",
+            df, count=1, flags=re.M,
+        )
+        if df_baru == df and f"ARG APP_VERSION={baru}" not in df:
+            raise SystemExit("ARG APP_VERSION tidak ditemukan di Dockerfile")
+        dockerfile.write_text(df_baru, encoding="utf-8")
 
 
 def tambah_changelog(baru: str, changelog: pathlib.Path = CHANGELOG,
